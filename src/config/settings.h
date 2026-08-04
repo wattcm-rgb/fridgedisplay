@@ -17,8 +17,11 @@ constexpr unsigned long TOUCH_PAUSE_MS = 60UL * 1000;
 // Ceiling on how often PageManager redraws an otherwise-unchanged screen —
 // real content changes (new fetch, page switch) redraw immediately
 // regardless. This just bounds how stale the stale-dot/clock can visibly
-// get on a static page, without repainting every loop() call.
-constexpr unsigned long PAGE_REFRESH_MS = 5UL * 1000;
+// get on a static page, without repainting every loop() call. Kept long
+// (minutes, not seconds) because every redraw does a full fillScreen()
+// first — anything much shorter is visible as a flicker for no benefit,
+// since nothing here actually needs sub-minute freshness.
+constexpr unsigned long PAGE_REFRESH_MS = 2UL * 60 * 1000;
 
 // Minimum horizontal drag, in raw touch-panel units, to count as a swipe
 // rather than a tap.

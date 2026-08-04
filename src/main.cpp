@@ -63,12 +63,10 @@ void setup() {
   tft.fillScreen(TFT_BLACK);
   Serial.println("boot: tft init done");
 
-  // TEMPORARILY DISABLED for diagnosis — touchManager.begin() is the prime
-  // suspect for the boot hang. If this build boots cleanly, that confirms
-  // it; if it still hangs, the problem is elsewhere and this rules touch
-  // out entirely.
-  // touchManager.begin();
-  Serial.println("boot: touch skipped (diagnostic build)");
+  // Confirmed innocent: the earlier boot loop was partitions.csv, not
+  // touch (a diagnostic build with this disabled still hung). Re-enabled.
+  touchManager.begin();
+  Serial.println("boot: touch init done");
 
   wifiManager.begin(WIFI_SSID, WIFI_PASSWORD);
   Serial.println("boot: wifi begin() returned, entering loop()");
