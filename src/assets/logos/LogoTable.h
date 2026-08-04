@@ -7,10 +7,12 @@
 
 namespace logos {
 
-// Draws a 64x64 logo at (x, y). Uses a registered PROGMEM bitmap if one
-// exists for icaoPrefix, otherwise draws the deterministic hashed-colour
-// fallback (filled circle + prefix text) — there's never a blank gap.
-void draw(TFT_eSPI &tft, const String &icaoPrefix, int x, int y);
+// Draws a logo at (x, y), sized size x size (source bitmaps are 64x64;
+// anything else is nearest-neighbour scaled). Uses a registered PROGMEM
+// bitmap if one exists for icaoPrefix, otherwise draws the deterministic
+// hashed-colour fallback (filled circle + prefix text) — there's never a
+// blank gap.
+void draw(TFT_eSPI &tft, const String &icaoPrefix, int x, int y, int size = 64);
 
 // The airline's brand colour if known (same colour as its badge
 // background), otherwise the same hashed colour drawFallback() would use.

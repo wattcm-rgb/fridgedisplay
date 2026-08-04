@@ -11,8 +11,12 @@ struct RouteInfo {
   String airlineName;
   String originMunicipality;
   String originIata;
+  double originLat = 0;
+  double originLon = 0;
   String destMunicipality;
   String destIata;
+  double destLat = 0;
+  double destLon = 0;
 };
 
 struct AircraftInfo {

@@ -57,8 +57,12 @@ AdsbdbClient::LookupStatus AdsbdbClient::fetchRoute(const String &callsign, Rout
   out.airlineName = route["airline"]["name"] | "";
   out.originMunicipality = route["origin"]["municipality"] | "";
   out.originIata = route["origin"]["iata_code"] | "";
+  out.originLat = route["origin"]["latitude"] | 0.0;
+  out.originLon = route["origin"]["longitude"] | 0.0;
   out.destMunicipality = route["destination"]["municipality"] | "";
   out.destIata = route["destination"]["iata_code"] | "";
+  out.destLat = route["destination"]["latitude"] | 0.0;
+  out.destLon = route["destination"]["longitude"] | 0.0;
   return LookupStatus::FOUND;
 }
 

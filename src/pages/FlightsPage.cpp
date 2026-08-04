@@ -1,6 +1,7 @@
 #include "FlightsPage.h"
 
 #include <WiFi.h>
+#include <math.h>
 #include <time.h>
 
 #include "Resilience.h"
@@ -11,6 +12,28 @@
 #include "ui/Widgets.h"
 
 namespace {
+
+double greatCircleKm(double lat1, double lon1, double lat2, double lon2) {
+  constexpr double R = 6371.0;
+  double dLat = radians(lat2 - lat1);
+  double dLon = radians(lon2 - lon1);
+  double a = sin(dLat / 2) * sin(dLat / 2) +
+             cos(radians(lat1)) * cos(radians(lat2)) * sin(dLon / 2) * sin(dLon / 2);
+  double c = 2 * atan2(sqrt(a), sqrt(1 - a));
+  return R * c;
+}
+
+// Shortens text with a trailing "..." until it fits maxWidth at the
+// current font — manufacturer + type strings vary a lot in length
+// ("Boeing 737-800" vs a longer name) and this is simpler than a second
+// fallback font size, which doesn't exist in the "Free" sans set below 9pt.
+String truncateToFit(TFT_eSPI &tft, String text, int maxWidth) {
+  if (tft.textWidth(text) <= maxWidth) return text;
+  while (text.length() > 1 && tft.textWidth(text + "...") > maxWidth) {
+    text.remove(text.length() - 1);
+  }
+  return text + "...";
+}
 
 // --- Unit conversion. OpenSky gives SI; convert only at render time. -----
 double metersToFeet(double m) { return m * 3.28084; }
@@ -167,18 +190,25 @@ void FlightsPage::saveToCache() {
     a["trueTrackDeg"] = aircraft_.trueTrackDeg;
     a["hasVerticalRate"] = aircraft_.hasVerticalRate;
     a["verticalRateMps"] = aircraft_.verticalRateMps;
+    a["latitude"] = aircraft_.latitude;
+    a["longitude"] = aircraft_.longitude;
 
     JsonObject r = doc["route"].to<JsonObject>();
     r["found"] = route_.found;
     r["airlineName"] = route_.airlineName;
     r["originMunicipality"] = route_.originMunicipality;
     r["originIata"] = route_.originIata;
+    r["originLat"] = route_.originLat;
+    r["originLon"] = route_.originLon;
     r["destMunicipality"] = route_.destMunicipality;
     r["destIata"] = route_.destIata;
+    r["destLat"] = route_.destLat;
+    r["destLon"] = route_.destLon;
 
     JsonObject t = doc["type"].to<JsonObject>();
     t["found"] = type_.found;
     t["type"] = type_.type;
+    t["manufacturer"] = type_.manufacturer;
   }
   http_json::saveToCache(settings::FLIGHTS_CACHE_KEY, doc);
 }
@@ -205,6 +235,8 @@ void FlightsPage::loadFromCache() {
     aircraft_.trueTrackDeg = a["trueTrackDeg"] | 0.0;
     aircraft_.hasVerticalRate = a["hasVerticalRate"] | false;
     aircraft_.verticalRateMps = a["verticalRateMps"] | 0.0;
+    aircraft_.latitude = a["latitude"] | 0.0;
+    aircraft_.longitude = a["longitude"] | 0.0;
 
     JsonObject r = doc["route"];
     route_ = RouteInfo();
@@ -212,19 +244,30 @@ void FlightsPage::loadFromCache() {
     route_.airlineName = r["airlineName"] | "";
     route_.originMunicipality = r["originMunicipality"] | "";
     route_.originIata = r["originIata"] | "";
+    route_.originLat = r["originLat"] | 0.0;
+    route_.originLon = r["originLon"] | 0.0;
     route_.destMunicipality = r["destMunicipality"] | "";
     route_.destIata = r["destIata"] | "";
+    route_.destLat = r["destLat"] | 0.0;
+    route_.destLon = r["destLon"] | 0.0;
 
     JsonObject t = doc["type"];
     type_ = AircraftInfo();
     type_.found = t["found"] | false;
     type_.type = t["type"] | "";
+    type_.manufacturer = t["manufacturer"] | "";
   }
   // No scheduler_.noteSuccess() here — cached, not confirmed live. isStale()
   // should read true until a real fetch succeeds, same reasoning as bins.
 }
 
 bool FlightsPage::isStale() const { return scheduler_.isStale(millis()); }
+
+namespace {
+// Small logo used throughout this denser layout — 64x64 source, scaled down.
+constexpr int kSmallLogo = 40;
+constexpr int kRowHeight = 20;  // 9pt label rows — generous vs the font's actual height
+}  // namespace
 
 void FlightsPage::render(TFT_eSPI &tft) {
   tft.fillScreen(theme::COLOR_BG);
@@ -237,7 +280,7 @@ void FlightsPage::render(TFT_eSPI &tft) {
   // before the first fetch succeeds, so this has to say something useful
   // rather than leave the page blank or falsely claim "no contacts".
   if (!hasData_) {
-    tft.setFreeFont(theme::FONT_FLIGHT_HERO);
+    tft.setFreeFont(theme::FONT_FLIGHT_BIG);
     tft.setTextColor(theme::COLOR_TEXT, theme::COLOR_BG);
     tft.setCursor(theme::MARGIN, top + 120);
     tft.print("NO DATA YET");
@@ -251,7 +294,7 @@ void FlightsPage::render(TFT_eSPI &tft) {
   }
 
   if (emptySky_) {
-    tft.setFreeFont(theme::FONT_FLIGHT_HERO);
+    tft.setFreeFont(theme::FONT_FLIGHT_BIG);
     tft.setTextColor(theme::COLOR_TEXT, theme::COLOR_BG);
     tft.setCursor(theme::MARGIN, top + 120);
     tft.print("NO CONTACTS");
@@ -266,68 +309,128 @@ void FlightsPage::render(TFT_eSPI &tft) {
     return;
   }
 
-  int textX = theme::MARGIN + theme::LOGO_SIZE + theme::MARGIN;
   String icaoPrefix =
       aircraft_.callsign.length() >= 3 ? aircraft_.callsign.substring(0, 3) : aircraft_.callsign;
-  logos::draw(tft, icaoPrefix, theme::MARGIN, top + theme::MARGIN);
   uint16_t accent = logos::accentColorFor(icaoPrefix);
+  int maxWidth = tft.width() - 2 * theme::MARGIN;
 
-  // Hero block: callsign / route / type, left-aligned with each other,
-  // top-aligned with the logo.
-  tft.setFreeFont(theme::FONT_FLIGHT_HERO);
+  // --- Identity row: logo + airline name --------------------------------
+  int logoY = top + 8;
+  logos::draw(tft, icaoPrefix, theme::MARGIN, logoY, kSmallLogo);
+
+  int nameX = theme::MARGIN + kSmallLogo + theme::MARGIN;
+  tft.setFreeFont(theme::FONT_FLIGHT_NAME);
+  tft.setTextColor(theme::COLOR_TEXT, theme::COLOR_BG);
+  String airlineName = route_.airlineName.length() ? route_.airlineName : icaoPrefix;
+  tft.setCursor(nameX, logoY + kSmallLogo / 2 + 7);
+  tft.print(truncateToFit(tft, airlineName, tft.width() - nameX - theme::MARGIN));
+
+  int y = logoY + kSmallLogo + 10;
+  tft.fillRect(0, y, tft.width(), 3, accent);
+  y += 3 + 12;
+
+  // --- Route block: only when adsbdb actually resolved the callsign -----
+  if (type_.found || route_.found) {
+    String aircraftLine = "Aircraft: ";
+    if (type_.manufacturer.length() && type_.type.length()) {
+      aircraftLine += type_.manufacturer + " " + type_.type;
+    } else if (type_.type.length()) {
+      aircraftLine += type_.type;
+    } else {
+      aircraftLine += "--";
+    }
+    tft.setFreeFont(theme::FONT_FLIGHT_LABEL);
+    tft.setTextColor(theme::COLOR_TEXT, theme::COLOR_BG);
+    tft.setCursor(theme::MARGIN, y + 15);
+    tft.print(truncateToFit(tft, aircraftLine, maxWidth));
+    y += kRowHeight;
+
+    if (route_.found) {
+      tft.setCursor(theme::MARGIN, y + 15);
+      tft.print(truncateToFit(tft, "Origin: " + route_.originMunicipality, maxWidth));
+      y += kRowHeight;
+
+      tft.setCursor(theme::MARGIN, y + 15);
+      tft.print(truncateToFit(tft, "Dest: " + route_.destMunicipality, maxWidth));
+      y += kRowHeight;
+    }
+    y += 6;  // gap before the next block
+  }
+
+  // --- Telemetry block: always available (it's straight off the ADS-B
+  // position report, no lookup needed) ------------------------------------
+  tft.setFreeFont(theme::FONT_FLIGHT_LABEL);
   tft.setTextColor(theme::COLOR_TEXT, theme::COLOR_BG);
 
-  int heroY = top + theme::MARGIN + 22;
-  tft.setCursor(textX, heroY);
-  tft.print(aircraft_.callsign.length() ? aircraft_.callsign : "UNKNOWN");
-  heroY += 26;
+  tft.setCursor(theme::MARGIN, y + 15);
+  tft.print("Callsign: " + (aircraft_.callsign.length() ? aircraft_.callsign : String("UNKNOWN")));
+  y += kRowHeight;
 
-  tft.setCursor(textX, heroY);
-  if (route_.found && route_.originIata.length() && route_.destIata.length()) {
-    tft.print(route_.originIata + "-" + route_.destIata);
+  tft.setCursor(theme::MARGIN, y + 15);
+  tft.print("Altitude: " + formatAltitude(aircraft_.hasBaroAltitude, aircraft_.baroAltitudeM));
+  y += kRowHeight;
+
+  tft.setCursor(theme::MARGIN, y + 15);
+  tft.print("Speed: " + formatSpeed(aircraft_.hasVelocity, aircraft_.velocityMps));
+  y += kRowHeight;
+
+  tft.setCursor(theme::MARGIN, y + 15);
+  if (aircraft_.hasTrueTrack) {
+    tft.print("Track: " + String((int)lround(aircraft_.trueTrackDeg)) + "deg " +
+              cardinalFor(aircraft_.trueTrackDeg));
   } else {
-    tft.print("");  // route line omitted, per spec, when it doesn't resolve
+    tft.print("Track: --");
   }
-  heroY += 26;
+  y += kRowHeight;
 
-  tft.setCursor(textX, heroY);
-  if (type_.found && type_.type.length()) {
-    tft.print(type_.type);
-  }
+  tft.setCursor(theme::MARGIN, y + 15);
+  tft.print("VR: " + formatVerticalRate(aircraft_.hasVerticalRate, aircraft_.verticalRateMps));
+  y += kRowHeight;
 
-  // A thin bar in the airline's own brand colour, spanning the full width —
-  // separates the identity block above from the numbers below, and ties the
-  // page to that specific airline even where the logo itself is a fallback.
-  int dividerY = top + theme::MARGIN + theme::LOGO_SIZE + 14;
-  tft.fillRect(0, dividerY, tft.width(), 3, accent);
+  // --- Flight progress: geometric position along the great-circle route,
+  // NOT elapsed-vs-scheduled time -- no free data source gives scheduled
+  // flight times, but adsbdb's airport coordinates let this be computed
+  // directly from where the aircraft actually is right now, which is
+  // arguably more honest than a schedule-based estimate would be anyway.
+  bool haveRouteCoords = route_.found && (route_.originLat != 0 || route_.originLon != 0) &&
+                         (route_.destLat != 0 || route_.destLon != 0);
+  if (haveRouteCoords) {
+    y += 8;
+    tft.fillRect(0, y, tft.width(), 3, accent);
+    y += 3 + 16;
 
-  // Telemetry as two dense combined lines rather than four separate ones —
-  // shrinks to a smaller monospace font if the actual numbers (a 5-digit
-  // altitude, say) would otherwise run off the edge of the screen.
-  int maxLineWidth = tft.width() - 2 * theme::MARGIN;
-  int rowY = dividerY + 34;
+    double totalKm = greatCircleKm(route_.originLat, route_.originLon, route_.destLat, route_.destLon);
+    double flownKm = greatCircleKm(route_.originLat, route_.originLon, aircraft_.latitude, aircraft_.longitude);
+    double fraction = totalKm > 0 ? flownKm / totalKm : 0.5;
+    if (fraction < 0) fraction = 0;
+    if (fraction > 1) fraction = 1;
 
-  String line1 = "Alt:" + formatAltitude(aircraft_.hasBaroAltitude, aircraft_.baroAltitudeM) +
-                 ",Spd:" + formatSpeed(aircraft_.hasVelocity, aircraft_.velocityMps);
-  widgets::drawFittedText(tft, line1.c_str(), theme::MARGIN, rowY, maxLineWidth,
-                           theme::FONT_FLIGHT_TELEMETRY, theme::FONT_FLIGHT_DIM, theme::COLOR_TEXT);
-  rowY += 30;
-
-  String trkStr = aircraft_.hasTrueTrack
-                      ? String((int)lround(aircraft_.trueTrackDeg)) + "deg" +
-                            cardinalFor(aircraft_.trueTrackDeg)
-                      : String("--");
-  String line2 =
-      "Trk:" + trkStr + ",Vr:" + formatVerticalRate(aircraft_.hasVerticalRate, aircraft_.verticalRateMps);
-  widgets::drawFittedText(tft, line2.c_str(), theme::MARGIN, rowY, maxLineWidth,
-                           theme::FONT_FLIGHT_TELEMETRY, theme::FONT_FLIGHT_DIM, theme::COLOR_TEXT);
-
-  // Municipality names, small and dimmed, at the bottom.
-  if (route_.found && (route_.originMunicipality.length() || route_.destMunicipality.length())) {
     tft.setFreeFont(theme::FONT_FLIGHT_DIM);
     tft.setTextColor(theme::COLOR_TEXT_DIM, theme::COLOR_BG);
-    tft.setCursor(theme::MARGIN, tft.height() - theme::MARGIN - 6);
-    tft.print(route_.originMunicipality + " -> " + route_.destMunicipality);
+    String origCode = route_.originIata.length() ? route_.originIata : "---";
+    String destCode = route_.destIata.length() ? route_.destIata : "---";
+    int origW = tft.textWidth(origCode);
+    int destW = tft.textWidth(destCode);
+
+    int barY = y + 5;
+    int barX1 = theme::MARGIN + origW + 8;
+    int barX2 = tft.width() - theme::MARGIN - destW - 8;
+    tft.setCursor(theme::MARGIN, barY + 5);
+    tft.print(origCode);
+    tft.setCursor(tft.width() - theme::MARGIN - destW, barY + 5);
+    tft.print(destCode);
+
+    if (barX2 > barX1) {
+      tft.drawFastHLine(barX1, barY, barX2 - barX1, theme::COLOR_TEXT_DIM);
+      int dotX = barX1 + (int)((barX2 - barX1) * fraction);
+      tft.fillCircle(dotX, barY, 5, accent);
+      tft.drawCircle(dotX, barY, 5, theme::COLOR_TEXT);
+    }
+    y += 20;
+
+    String caption = String((int)(fraction * 100)) + "% of route flown";
+    tft.setCursor(theme::MARGIN, y + 12);
+    tft.print(caption);
   }
 
   if (isStale()) widgets::drawStaleDot(tft, tft.width() - 14, top + 14);

@@ -28,10 +28,12 @@ constexpr const GFXfont *FONT_DAY_WORD_LARGE = &FreeSansBold24pt7b;
 constexpr const GFXfont *FONT_DAY_WORD_SMALL = &FreeSansBold18pt7b;  // fallback if it won't fit
 constexpr const GFXfont *FONT_DATE = &FreeSans12pt7b;
 
-// Flights page — monospace throughout, per spec ("looks like a readout")
-constexpr const GFXfont *FONT_FLIGHT_HERO = &FreeMonoBold18pt7b;
-constexpr const GFXfont *FONT_FLIGHT_TELEMETRY = &FreeMonoBold12pt7b;
-constexpr const GFXfont *FONT_FLIGHT_DIM = &FreeMono9pt7b;
+// Flights page — plain sans-serif (Arial/Calibri-like), not the original
+// spec's monospace "departure board" look, at the user's request.
+constexpr const GFXfont *FONT_FLIGHT_NAME = &FreeSansBold12pt7b;  // airline name, next to logo
+constexpr const GFXfont *FONT_FLIGHT_LABEL = &FreeSans9pt7b;      // "Aircraft:", "Altitude:" etc rows
+constexpr const GFXfont *FONT_FLIGHT_DIM = &FreeSans9pt7b;        // progress bar codes + caption
+constexpr const GFXfont *FONT_FLIGHT_BIG = &FreeSansBold18pt7b;   // "NO CONTACTS" / "NO DATA YET"
 
 // General
 constexpr const GFXfont *FONT_STATUS = &FreeSans9pt7b;
