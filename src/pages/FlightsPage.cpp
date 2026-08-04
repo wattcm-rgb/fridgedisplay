@@ -354,7 +354,7 @@ void FlightsPage::render(TFT_eSPI &tft) {
       tft.print(truncateToFit(tft, "Dest: " + route_.destMunicipality, maxWidth));
       y += kRowHeight;
     }
-    y += 6;  // gap before the next block
+    y += 2;  // gap before the next block
   }
 
   // --- Telemetry block: always available (it's straight off the ADS-B
@@ -395,9 +395,9 @@ void FlightsPage::render(TFT_eSPI &tft) {
   bool haveRouteCoords = route_.found && (route_.originLat != 0 || route_.originLon != 0) &&
                          (route_.destLat != 0 || route_.destLon != 0);
   if (haveRouteCoords) {
-    y += 8;
+    y += 4;
     tft.fillRect(0, y, tft.width(), 3, accent);
-    y += 3 + 16;
+    y += 3 + 10;
 
     double totalKm = greatCircleKm(route_.originLat, route_.originLon, route_.destLat, route_.destLon);
     double flownKm = greatCircleKm(route_.originLat, route_.originLon, aircraft_.latitude, aircraft_.longitude);

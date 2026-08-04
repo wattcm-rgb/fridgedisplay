@@ -61,6 +61,13 @@ void setup() {
   tft.init();
   tft.setRotation(settings::SCREEN_ROTATION);
   tft.fillScreen(TFT_BLACK);
+  // TFT_eSPI's default text wrap will split a word mid-character at the
+  // screen edge and keep drawing on the next line, overlapping whatever's
+  // already there (bit us on "NO CONTACTS"). Every page here is already
+  // responsible for sizing/truncating its own text to fit, so auto-wrap
+  // has no upside — off globally, so it can't reintroduce that class of
+  // overlap anywhere else either.
+  tft.setTextWrap(false);
   Serial.println("boot: tft init done");
 
   // Confirmed innocent: the earlier boot loop was partitions.csv, not
