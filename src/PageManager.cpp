@@ -16,14 +16,6 @@ int PageManager::findNextWithData(int fromExclusive) const {
   return -1;
 }
 
-int PageManager::findPrevWithData(int fromExclusive) const {
-  for (size_t step = 1; step <= count_; step++) {
-    int idx = ((fromExclusive - (int)step) % (int)count_ + (int)count_) % (int)count_;
-    if (pages_[idx]->hasData()) return idx;
-  }
-  return -1;
-}
-
 bool PageManager::anyPageHasData() const {
   for (size_t i = 0; i < count_; i++) {
     if (pages_[i]->hasData()) return true;
@@ -31,24 +23,35 @@ bool PageManager::anyPageHasData() const {
   return false;
 }
 
+// Auto-rotation (the 15s timer) skips pages with no data — no point the
+// display passively cycling onto a blank/uninformative page on its own.
 void PageManager::advance(unsigned long now) {
   int next = findNextWithData(currentIndex_);
   if (next >= 0) currentIndex_ = next;
   lastRotate_ = now;
 }
 
-void PageManager::recede(unsigned long now) {
-  int prev = findPrevWithData(currentIndex_);
-  if (prev >= 0) currentIndex_ = prev;
+// Manual swipe deliberately does NOT skip empty pages: a page a human
+// chose to navigate to should always show something — cached/live data,
+// "no contacts", or an explicit "no data yet / last error" — rather than
+// being entirely unreachable until its first successful fetch. Every
+// Page::render() is expected to handle being called with hasData()==false.
+void PageManager::advanceManual(unsigned long now) {
+  currentIndex_ = (currentIndex_ + 1) % (int)count_;
+  lastRotate_ = now;
+}
+
+void PageManager::recedeManual(unsigned long now) {
+  currentIndex_ = ((currentIndex_ - 1) % (int)count_ + (int)count_) % (int)count_;
   lastRotate_ = now;
 }
 
 void PageManager::handleSwipe(int direction) {
   unsigned long now = millis();
   if (direction < 0) {
-    recede(now);
+    recedeManual(now);
   } else {
-    advance(now);
+    advanceManual(now);
   }
   pausedUntil_ = now + settings::TOUCH_PAUSE_MS;
 }
@@ -60,8 +63,8 @@ void PageManager::loop(TFT_eSPI &tft) {
   // that already has data" — a page with no data yet would never qualify
   // as "next" under that definition, so it could never fetch and would be
   // permanently stuck with no data. Structural adjacency avoids that
-  // deadlock; findNextWithData (skip-empty-pages) is only for actual
-  // rotation, in advance()/recede() below.
+  // deadlock; findNextWithData (skip-empty-pages) is only for auto-rotation,
+  // in advance() below.
   int structuralNext = (currentIndex_ + 1) % (int)count_;
   for (size_t i = 0; i < count_; i++) {
     bool visible = (int)i == currentIndex_ || (int)i == structuralNext;
@@ -84,11 +87,9 @@ void PageManager::loop(TFT_eSPI &tft) {
     return;
   }
 
-  // The current page may have lost its data since it was last shown (e.g.
-  // its cache/backoff state changed) — skip forward rather than render blank.
-  if (!pages_[currentIndex_]->hasData()) {
-    advance(now);
-  }
+  // No auto-correction here if the current page lacks data — that's
+  // expected and fine when the user manually swiped to it (see
+  // advanceManual/recedeManual). render() is required to handle that case.
 
   // Only actually redraw when the page changed, its data changed, or a
   // slow periodic refresh is due (keeps the stale-dot/clock-driven bits

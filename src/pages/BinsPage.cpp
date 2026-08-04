@@ -159,6 +159,16 @@ String BinsPage::prettyDateFor(const String &isoDate) {
 void BinsPage::render(TFT_eSPI &tft) {
   tft.fillScreen(theme::COLOR_BG);
 
+  // Never had a successful fetch or cache load — reachable now via manual
+  // swipe even before the first fetch completes, so say something rather
+  // than render bands/dates for an empty nextGroup_.
+  if (!hasData_) {
+    widgets::drawFittedCenteredText(tft, "NO DATA YET", tft.width() / 2, 150,
+                                     theme::FONT_DAY_WORD_SMALL, theme::FONT_DAY_WORD_SMALL,
+                                     theme::COLOR_TEXT);
+    return;
+  }
+
   if (scheduleOutOfDate_) {
     widgets::drawFittedCenteredText(tft, "SCHEDULE", tft.width() / 2, 130,
                                      theme::FONT_DAY_WORD_LARGE, theme::FONT_DAY_WORD_SMALL,

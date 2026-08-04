@@ -230,6 +230,24 @@ bool FlightsPage::isStale() const { return scheduler_.isStale(millis()); }
 void FlightsPage::render(TFT_eSPI &tft) {
   tft.fillScreen(theme::COLOR_BG);
 
+  // Never had a successful fetch or cache load — distinct from "checked and
+  // the sky is genuinely empty" below. Reachable now via manual swipe even
+  // before the first fetch succeeds, so this has to say something useful
+  // rather than leave the page blank or falsely claim "no contacts".
+  if (!hasData_) {
+    tft.setFreeFont(theme::FONT_FLIGHT_HERO);
+    tft.setTextColor(theme::COLOR_TEXT, theme::COLOR_BG);
+    tft.setCursor(theme::MARGIN, 140);
+    tft.print("NO DATA YET");
+
+    tft.setFreeFont(theme::FONT_FLIGHT_DIM);
+    tft.setTextColor(theme::COLOR_TEXT_DIM, theme::COLOR_BG);
+    String err = resilience::lastErrorSummary();
+    tft.setCursor(theme::MARGIN, 180);
+    tft.print(err.length() ? err : "Waiting for first fetch...");
+    return;
+  }
+
   if (emptySky_) {
     tft.setFreeFont(theme::FONT_FLIGHT_HERO);
     tft.setTextColor(theme::COLOR_TEXT, theme::COLOR_BG);

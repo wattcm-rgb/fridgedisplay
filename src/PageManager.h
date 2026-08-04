@@ -37,9 +37,9 @@ class PageManager {
   unsigned long lastRenderMs_ = 0;
 
   int findNextWithData(int fromExclusive) const;
-  int findPrevWithData(int fromExclusive) const;
   bool anyPageHasData() const;
-  void advance(unsigned long now);
-  void recede(unsigned long now);
+  void advance(unsigned long now);        // auto-rotation: skips empty pages
+  void advanceManual(unsigned long now);  // swipe: never skips
+  void recedeManual(unsigned long now);   // swipe: never skips
   void renderStatusScreen(TFT_eSPI &tft);
 };
