@@ -23,6 +23,11 @@ void drawText(TFT_eSPI &tft, const char *text, int x, int y, const GFXfont *font
 // (older than settings::STALE_MULTIPLIER x its refresh interval).
 void drawStaleDot(TFT_eSPI &tft, int x, int y);
 
+// A dark strip across the top of the screen with the page's name in it —
+// call first, before any other drawing. All page content should then be
+// laid out starting at y >= theme::HEADER_HEIGHT.
+void drawPageHeader(TFT_eSPI &tft, const char *title);
+
 // "grey" -> "Grey". Used as the on-screen bin label since the bins.json
 // schema in use has no separate label field, only a colour per key.
 String capitalize(const String &key);

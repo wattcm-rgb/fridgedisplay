@@ -39,6 +39,10 @@ constexpr const GFXfont *FONT_STATUS = &FreeSans9pt7b;
 // --- Spacing --------------------------------------------------------------
 constexpr int MARGIN = 10;
 constexpr int LOGO_SIZE = 64;
+// A dark strip at the very top of every page, so the header text stays
+// legible regardless of that page's own background colour (bins' colour
+// block in particular). All page content sits below this.
+constexpr int HEADER_HEIGHT = 24;
 
 // --- Colour helpers -------------------------------------------------------
 

@@ -229,6 +229,9 @@ bool FlightsPage::isStale() const { return scheduler_.isStale(millis()); }
 
 void FlightsPage::render(TFT_eSPI &tft) {
   tft.fillScreen(theme::COLOR_BG);
+  widgets::drawPageHeader(tft, "FLIGHTS");
+
+  int top = theme::HEADER_HEIGHT;
 
   // Never had a successful fetch or cache load — distinct from "checked and
   // the sky is genuinely empty" below. Reachable now via manual swipe even
@@ -237,13 +240,13 @@ void FlightsPage::render(TFT_eSPI &tft) {
   if (!hasData_) {
     tft.setFreeFont(theme::FONT_FLIGHT_HERO);
     tft.setTextColor(theme::COLOR_TEXT, theme::COLOR_BG);
-    tft.setCursor(theme::MARGIN, 140);
+    tft.setCursor(theme::MARGIN, top + 120);
     tft.print("NO DATA YET");
 
     tft.setFreeFont(theme::FONT_FLIGHT_DIM);
     tft.setTextColor(theme::COLOR_TEXT_DIM, theme::COLOR_BG);
     String err = resilience::lastErrorSummary();
-    tft.setCursor(theme::MARGIN, 180);
+    tft.setCursor(theme::MARGIN, top + 160);
     tft.print(err.length() ? err : "Waiting for first fetch...");
     return;
   }
@@ -251,30 +254,30 @@ void FlightsPage::render(TFT_eSPI &tft) {
   if (emptySky_) {
     tft.setFreeFont(theme::FONT_FLIGHT_HERO);
     tft.setTextColor(theme::COLOR_TEXT, theme::COLOR_BG);
-    tft.setCursor(theme::MARGIN, 140);
+    tft.setCursor(theme::MARGIN, top + 120);
     tft.print("NO CONTACTS");
 
     String clock = lastCheckClock();
     tft.setFreeFont(theme::FONT_FLIGHT_DIM);
     tft.setTextColor(theme::COLOR_TEXT_DIM, theme::COLOR_BG);
-    tft.setCursor(theme::MARGIN, 180);
+    tft.setCursor(theme::MARGIN, top + 160);
     tft.print(clock.length() ? ("Last check " + clock) : "Last check --:--");
 
-    if (isStale()) widgets::drawStaleDot(tft, tft.width() - 14, 14);
+    if (isStale()) widgets::drawStaleDot(tft, tft.width() - 14, top + 14);
     return;
   }
 
   int textX = theme::MARGIN + theme::LOGO_SIZE + theme::MARGIN;
   String icaoPrefix =
       aircraft_.callsign.length() >= 3 ? aircraft_.callsign.substring(0, 3) : aircraft_.callsign;
-  logos::draw(tft, icaoPrefix, theme::MARGIN, theme::MARGIN);
+  logos::draw(tft, icaoPrefix, theme::MARGIN, top + theme::MARGIN);
 
   // Hero block: callsign / route / type, left-aligned with each other,
   // top-aligned with the logo.
   tft.setFreeFont(theme::FONT_FLIGHT_HERO);
   tft.setTextColor(theme::COLOR_TEXT, theme::COLOR_BG);
 
-  int heroY = theme::MARGIN + 22;
+  int heroY = top + theme::MARGIN + 22;
   tft.setCursor(textX, heroY);
   tft.print(aircraft_.callsign.length() ? aircraft_.callsign : "UNKNOWN");
   heroY += 26;
@@ -294,7 +297,7 @@ void FlightsPage::render(TFT_eSPI &tft) {
 
   // Telemetry rows, fixed-width label column so values line up as they
   // change — this is why the font must be monospace.
-  int rowY = theme::MARGIN + theme::LOGO_SIZE + 40;
+  int rowY = top + theme::MARGIN + theme::LOGO_SIZE + 40;
   tft.setFreeFont(theme::FONT_FLIGHT_TELEMETRY);
   tft.setTextColor(theme::COLOR_TEXT, theme::COLOR_BG);
   int rowHeight = 26;
@@ -327,5 +330,5 @@ void FlightsPage::render(TFT_eSPI &tft) {
     tft.print(route_.originMunicipality + " -> " + route_.destMunicipality);
   }
 
-  if (isStale()) widgets::drawStaleDot(tft, tft.width() - 14, 14);
+  if (isStale()) widgets::drawStaleDot(tft, tft.width() - 14, top + 14);
 }

@@ -20,6 +20,8 @@ class TouchManager {
   bool wasPressed_ = false;
   int startX_ = 0;
   int lastX_ = 0;
+  unsigned long lastPollMs_ = 0;
+  int pressedStreak_ = 0;
 
   // Reads touch-point count and (if pressed) X coordinate. Returns false on
   // an I2C communication failure.

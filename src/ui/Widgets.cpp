@@ -31,6 +31,14 @@ void drawStaleDot(TFT_eSPI &tft, int x, int y) {
   tft.fillCircle(x, y, 4, theme::COLOR_STALE_DOT);
 }
 
+void drawPageHeader(TFT_eSPI &tft, const char *title) {
+  tft.fillRect(0, 0, tft.width(), theme::HEADER_HEIGHT, theme::COLOR_BG);
+  tft.setFreeFont(theme::FONT_STATUS);
+  tft.setTextColor(theme::COLOR_TEXT_DIM, theme::COLOR_BG);
+  tft.setCursor(theme::MARGIN, theme::HEADER_HEIGHT - 7);
+  tft.print(title);
+}
+
 String capitalize(const String &key) {
   if (key.length() == 0) return key;
   String out = key;

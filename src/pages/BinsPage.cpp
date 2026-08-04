@@ -158,31 +158,33 @@ String BinsPage::prettyDateFor(const String &isoDate) {
 
 void BinsPage::render(TFT_eSPI &tft) {
   tft.fillScreen(theme::COLOR_BG);
+  widgets::drawPageHeader(tft, "BINS");
 
   // Never had a successful fetch or cache load — reachable now via manual
   // swipe even before the first fetch completes, so say something rather
   // than render bands/dates for an empty nextGroup_.
   if (!hasData_) {
-    widgets::drawFittedCenteredText(tft, "NO DATA YET", tft.width() / 2, 150,
-                                     theme::FONT_DAY_WORD_SMALL, theme::FONT_DAY_WORD_SMALL,
-                                     theme::COLOR_TEXT);
+    widgets::drawFittedCenteredText(tft, "NO DATA YET", tft.width() / 2,
+                                     theme::HEADER_HEIGHT + 140, theme::FONT_DAY_WORD_SMALL,
+                                     theme::FONT_DAY_WORD_SMALL, theme::COLOR_TEXT);
     return;
   }
 
   if (scheduleOutOfDate_) {
-    widgets::drawFittedCenteredText(tft, "SCHEDULE", tft.width() / 2, 130,
+    widgets::drawFittedCenteredText(tft, "SCHEDULE", tft.width() / 2, theme::HEADER_HEIGHT + 120,
                                      theme::FONT_DAY_WORD_LARGE, theme::FONT_DAY_WORD_SMALL,
                                      theme::COLOR_TEXT);
-    widgets::drawFittedCenteredText(tft, "OUT OF DATE", tft.width() / 2, 180,
+    widgets::drawFittedCenteredText(tft, "OUT OF DATE", tft.width() / 2, theme::HEADER_HEIGHT + 170,
                                      theme::FONT_DAY_WORD_SMALL, theme::FONT_DAY_WORD_SMALL,
                                      theme::COLOR_TEXT);
-    if (isStale()) widgets::drawStaleDot(tft, tft.width() - 14, 14);
+    if (isStale()) widgets::drawStaleDot(tft, tft.width() - 14, theme::HEADER_HEIGHT + 14);
     return;
   }
 
-  // Colour block fills the upper half, split into equal horizontal bands
-  // when more than one bin shares the date.
-  int blockHeight = tft.height() / 2;
+  // Colour block fills the space below the header up to the midline, split
+  // into equal horizontal bands when more than one bin shares the date.
+  int blockTop = theme::HEADER_HEIGHT;
+  int blockHeight = (tft.height() - theme::HEADER_HEIGHT) / 2;
   int bandCount = max((int)nextGroup_.size(), 1);
   int bandHeight = blockHeight / bandCount;
 
@@ -190,7 +192,7 @@ void BinsPage::render(TFT_eSPI &tft) {
     const Entry &e = nextGroup_[i];
     uint16_t bg = theme::hexToRgb565(e.colourHex.c_str());
     uint16_t fg = theme::textColorFor(e.colourHex.c_str());
-    int y = i * bandHeight;
+    int y = blockTop + i * bandHeight;
     tft.fillRect(0, y, tft.width(), bandHeight, bg);
 
     String label = widgets::capitalize(e.binKey);
@@ -203,7 +205,7 @@ void BinsPage::render(TFT_eSPI &tft) {
 
   String dw = dayWordFor(nextDate_);
   if (dw.length() == 0) dw = "...";  // clock not synced yet
-  widgets::drawFittedCenteredText(tft, dw.c_str(), tft.width() / 2, blockHeight + 65,
+  widgets::drawFittedCenteredText(tft, dw.c_str(), tft.width() / 2, blockTop + blockHeight + 65,
                                    theme::FONT_DAY_WORD_LARGE, theme::FONT_DAY_WORD_SMALL,
                                    theme::COLOR_TEXT);
 
@@ -211,8 +213,8 @@ void BinsPage::render(TFT_eSPI &tft) {
   tft.setFreeFont(theme::FONT_DATE);
   tft.setTextColor(theme::COLOR_TEXT_DIM, theme::COLOR_BG);
   int pw = tft.textWidth(pretty);
-  tft.setCursor(tft.width() / 2 - pw / 2, blockHeight + 105);
+  tft.setCursor(tft.width() / 2 - pw / 2, blockTop + blockHeight + 105);
   tft.print(pretty);
 
-  if (isStale()) widgets::drawStaleDot(tft, tft.width() - 14, 14);
+  if (isStale()) widgets::drawStaleDot(tft, tft.width() - 14, theme::HEADER_HEIGHT + 14);
 }

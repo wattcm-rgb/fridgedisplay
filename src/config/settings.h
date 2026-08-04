@@ -27,6 +27,14 @@ constexpr unsigned long PAGE_REFRESH_MS = 2UL * 60 * 1000;
 // rather than a tap.
 constexpr int SWIPE_THRESHOLD_PX = 30;
 
+// Touch polling is rate-limited and debounced: a single noisy I2C read
+// otherwise registers as a full tap/swipe gesture in one loop() iteration,
+// visibly flickering the page. Requiring TOUCH_DEBOUNCE_SAMPLES consecutive
+// confirmed-pressed polls, spaced TOUCH_POLL_INTERVAL_MS apart, means a
+// touch has to be real and held for at least ~40ms before it does anything.
+constexpr unsigned long TOUCH_POLL_INTERVAL_MS = 20;
+constexpr int TOUCH_DEBOUNCE_SAMPLES = 2;
+
 // --- Backlight ------------------------------------------------------------
 // PWM 0-255. Dimming doubles as a liveness signal (see spec) — if it never
 // dims, the clock or the backlight loop has stopped running.

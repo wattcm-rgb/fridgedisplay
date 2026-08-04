@@ -37,8 +37,11 @@ bool TouchManager::readTouch(int &x, bool &pressed) {
   }
   if (Wire.requestFrom((int)pins::TOUCH_I2C_ADDR, 1) != 1) return false;
 
+  // Strictly 1, not just "> 0" — this is a single-touch controller, so any
+  // other value (including a noisy/glitched read like 0xFF) isn't a real
+  // press.
   uint8_t touchCount = Wire.read();
-  pressed = touchCount > 0;
+  pressed = touchCount == 1;
   if (!pressed) return true;
 
   // TOUCH1_XH/XL (0x03/0x04): 12-bit X coordinate, top 4 bits of XH are
@@ -57,11 +60,25 @@ bool TouchManager::readTouch(int &x, bool &pressed) {
 TouchManager::Gesture TouchManager::poll() {
   if (!available_) return Gesture::NONE;
 
+  // Rate-limit: no need to hammer the I2C bus every single loop()
+  // iteration (thousands of times/sec), and less polling means less
+  // exposure to noise glitches in the first place.
+  unsigned long now = millis();
+  if (now - lastPollMs_ < settings::TOUCH_POLL_INTERVAL_MS) return Gesture::NONE;
+  lastPollMs_ = now;
+
   int x = 0;
   bool pressed = false;
   if (!readTouch(x, pressed)) return Gesture::NONE;
 
-  if (pressed && !wasPressed_) {
+  pressedStreak_ = pressed ? pressedStreak_ + 1 : 0;
+
+  // Debounce the START of a press: require several consecutive confirmed
+  // reads before believing it, so one glitchy sample can't register as a
+  // full tap/swipe by itself.
+  bool debouncedPress = pressedStreak_ >= settings::TOUCH_DEBOUNCE_SAMPLES;
+
+  if (debouncedPress && !wasPressed_) {
     startX_ = x;
     lastX_ = x;
     wasPressed_ = true;
