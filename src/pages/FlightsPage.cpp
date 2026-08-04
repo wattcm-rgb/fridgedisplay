@@ -122,9 +122,9 @@ void FlightsPage::doFetch() {
     // genuinely unreachable — a rejection (e.g. bad client_id/secret) is
     // never fixed by rebooting, and shouldn't take bins down with it.
     if (openSky_.lastFailureWasNetworkLevel()) {
-      resilience::recordFailure("flights", "OpenSky unreachable");
+      resilience::recordFailure("flights", "OpenSky unreachable — " + openSky_.lastFailureDetail());
     } else {
-      resilience::recordRejection("flights", "OpenSky rejected the request — check credentials");
+      resilience::recordRejection("flights", "OpenSky rejected — " + openSky_.lastFailureDetail());
     }
     return;
   }

@@ -42,12 +42,17 @@ class OpenSkyClient {
   // plausibly gets fixed by one.
   bool lastFailureWasNetworkLevel() const { return lastFailureWasNetworkLevel_; }
 
+  // Human-readable detail on the last failure — which call failed and with
+  // what status — for logging. Valid after fetchClosest() returns false.
+  String lastFailureDetail() const { return lastFailureDetail_; }
+
  private:
   String clientId_;
   String clientSecret_;
   String token_;
   unsigned long tokenExpiresAt_ = 0;  // millis()
   bool lastFailureWasNetworkLevel_ = true;
+  String lastFailureDetail_;
 
   bool ensureToken();
   bool requestToken();

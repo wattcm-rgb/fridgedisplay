@@ -56,6 +56,7 @@ OpenSkyClient::OpenSkyClient(const char *clientId, const char *clientSecret)
 bool OpenSkyClient::requestToken() {
   if (WiFi.status() != WL_CONNECTED) {
     lastFailureWasNetworkLevel_ = true;
+    lastFailureDetail_ = "token: WiFi not connected";
     return false;
   }
 
@@ -66,6 +67,7 @@ bool OpenSkyClient::requestToken() {
   http.setTimeout(settings::HTTP_TIMEOUT_MS);
   if (!http.begin(client, settings::OPENSKY_TOKEN_URL)) {
     lastFailureWasNetworkLevel_ = true;
+    lastFailureDetail_ = "token: http.begin() failed";
     return false;
   }
   http.addHeader("Content-Type", "application/x-www-form-urlencoded");
@@ -79,6 +81,8 @@ bool OpenSkyClient::requestToken() {
     // failure). A positive status means the auth server responded and
     // rejected us — almost always a wrong client_id/client_secret.
     lastFailureWasNetworkLevel_ = (status <= 0);
+    lastFailureDetail_ = "token: POST status " + String(status) +
+                         (status <= 0 ? " (" + HTTPClient::errorToString(status) + ")" : "");
     return false;
   }
 
@@ -87,6 +91,7 @@ bool OpenSkyClient::requestToken() {
   http.end();
   if (err) {
     lastFailureWasNetworkLevel_ = false;  // got a response, just couldn't parse it
+    lastFailureDetail_ = String("token: JSON parse error: ") + err.c_str();
     return false;
   }
 
@@ -94,6 +99,7 @@ bool OpenSkyClient::requestToken() {
   long expiresIn = doc["expires_in"] | 1800L;
   if (!tok) {
     lastFailureWasNetworkLevel_ = false;  // valid JSON, just not shaped as expected
+    lastFailureDetail_ = "token: response had no access_token field";
     return false;
   }
 
@@ -130,6 +136,8 @@ bool OpenSkyClient::fetchClosest(AircraftState &out) {
 
   if (status != 200) {
     lastFailureWasNetworkLevel_ = (status <= 0);  // includes 429 — a reachable-but-rejected response
+    lastFailureDetail_ = "states: GET status " + String(status) +
+                         (status <= 0 ? " (" + HTTPClient::errorToString(status) + ")" : "");
     return false;  // generic backoff (FetchScheduler) handles retry pacing either way
   }
 
