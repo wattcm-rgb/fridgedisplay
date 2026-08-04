@@ -14,6 +14,11 @@ void TouchManager::begin() {
   delay(50);
 
   Wire.begin(pins::TOUCH_PIN_SDA, pins::TOUCH_PIN_SCL);
+  // A stuck/absent I2C device must never be able to hang setup() — that
+  // would starve the hardware watchdog (nothing pets it until loop()
+  // starts) and reboot-loop the whole board over a touch panel that just
+  // isn't answering. Bound every I2C call explicitly.
+  Wire.setTimeOut(50);
   Wire.beginTransmission(pins::TOUCH_I2C_ADDR);
   available_ = (Wire.endTransmission() == 0);
   if (!available_) {
