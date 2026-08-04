@@ -1,0 +1,304 @@
+#include "FlightsPage.h"
+
+#include <WiFi.h>
+#include <time.h>
+
+#include "Resilience.h"
+#include "assets/logos/LogoTable.h"
+#include "config/settings.h"
+#include "net/HttpJson.h"
+#include "ui/Theme.h"
+#include "ui/Widgets.h"
+
+namespace {
+
+// --- Unit conversion. OpenSky gives SI; convert only at render time. -----
+double metersToFeet(double m) { return m * 3.28084; }
+double mpsToMph(double mps) { return mps * 2.23694; }
+double mpsToKnots(double mps) { return mps * 1.94384; }
+double mpsToKmh(double mps) { return mps * 3.6; }
+double mpsToFtPerS(double mps) { return mps * 3.28084; }
+double mpsToFpm(double mps) { return mps * 196.850; }
+
+const char *cardinalFor(double deg) {
+  static const char *points[] = {"N", "NE", "E", "SE", "S", "SW", "W", "NW"};
+  int idx = (int)((deg + 22.5) / 45.0) % 8;
+  if (idx < 0) idx += 8;
+  return points[idx];
+}
+
+String formatAltitude(bool has, double meters) {
+  if (!has) return "--";
+  char buf[16];
+  if (settings::UNITS_ALT == settings::AltUnit::FEET) {
+    snprintf(buf, sizeof(buf), "%ldft", lround(metersToFeet(meters)));
+  } else {
+    snprintf(buf, sizeof(buf), "%ldm", lround(meters));
+  }
+  return String(buf);
+}
+
+String formatSpeed(bool has, double mps) {
+  if (!has) return "--";
+  char buf[16];
+  switch (settings::UNITS_SPD) {
+    case settings::SpdUnit::KNOTS:
+      snprintf(buf, sizeof(buf), "%ldkn", lround(mpsToKnots(mps)));
+      break;
+    case settings::SpdUnit::KMH:
+      snprintf(buf, sizeof(buf), "%ldkmh", lround(mpsToKmh(mps)));
+      break;
+    case settings::SpdUnit::MPH:
+    default:
+      snprintf(buf, sizeof(buf), "%ldmph", lround(mpsToMph(mps)));
+      break;
+  }
+  return String(buf);
+}
+
+String formatVerticalRate(bool has, double mps) {
+  if (!has) return "0ft/s";  // spec: explicit sign, "0ft/s" level
+  double value;
+  const char *unit;
+  switch (settings::UNITS_VR) {
+    case settings::VrUnit::FPM:
+      value = mpsToFpm(mps);
+      unit = "fpm";
+      break;
+    case settings::VrUnit::MPS:
+      value = mps;
+      unit = "m/s";
+      break;
+    case settings::VrUnit::FEET_PER_S:
+    default:
+      value = mpsToFtPerS(mps);
+      unit = "ft/s";
+      break;
+  }
+  long rounded = lround(value);
+  char buf[16];
+  snprintf(buf, sizeof(buf), "%s%ld%s", rounded > 0 ? "+" : (rounded < 0 ? "" : ""), rounded, unit);
+  return String(buf);
+}
+
+String lastCheckClock() {
+  struct tm t;
+  if (!getLocalTime(&t, 100)) return "";
+  char buf[8];
+  strftime(buf, sizeof(buf), "%H:%M", &t);
+  return String(buf);
+}
+
+}  // namespace
+
+FlightsPage::FlightsPage(const char *openSkyClientId, const char *openSkyClientSecret)
+    : scheduler_(settings::FLIGHTS_FETCH_INTERVAL_MS), openSky_(openSkyClientId, openSkyClientSecret) {}
+
+void FlightsPage::tick(bool isActiveOrNext) {
+  unsigned long now = millis();
+
+  if (!hasData_ && !cacheLoadAttempted_) {
+    cacheLoadAttempted_ = true;
+    loadFromCache();
+  }
+
+  // Only fetch flights while this page is the active or next-up one in
+  // rotation, per spec — no point burning OpenSky/adsbdb requests for a
+  // page nobody's about to look at.
+  if (!isActiveOrNext) return;
+  if (WiFi.status() != WL_CONNECTED) return;
+  if (!scheduler_.dueNow(now)) return;
+
+  doFetch();
+}
+
+void FlightsPage::doFetch() {
+  scheduler_.noteAttempt(millis());
+
+  AircraftState state;
+  if (!openSky_.fetchClosest(state)) {
+    scheduler_.noteFailure();
+    resilience::recordFailure("flights", "OpenSky fetch failed");
+    return;
+  }
+
+  scheduler_.noteSuccess(millis());
+  resilience::recordSuccess();
+  hasData_ = true;
+  lastCheckAtMs_ = millis();
+
+  if (!state.valid) {
+    emptySky_ = true;
+    aircraft_ = AircraftState();
+    route_ = RouteInfo();
+    type_ = AircraftInfo();
+    saveToCache();
+    return;
+  }
+
+  // Enrich only the selected aircraft (steps 2/3 in the spec) — never the
+  // whole bounding-box list.
+  emptySky_ = false;
+  aircraft_ = state;
+  route_ = state.callsign.length() ? adsbdb_.routeForCallsign(state.callsign) : RouteInfo();
+  type_ = adsbdb_.aircraftForIcao24(state.icao24);
+  saveToCache();
+}
+
+void FlightsPage::saveToCache() {
+  JsonDocument doc;
+  doc["emptySky"] = emptySky_;
+  if (!emptySky_) {
+    JsonObject a = doc["aircraft"].to<JsonObject>();
+    a["icao24"] = aircraft_.icao24;
+    a["callsign"] = aircraft_.callsign;
+    a["hasBaroAltitude"] = aircraft_.hasBaroAltitude;
+    a["baroAltitudeM"] = aircraft_.baroAltitudeM;
+    a["hasVelocity"] = aircraft_.hasVelocity;
+    a["velocityMps"] = aircraft_.velocityMps;
+    a["hasTrueTrack"] = aircraft_.hasTrueTrack;
+    a["trueTrackDeg"] = aircraft_.trueTrackDeg;
+    a["hasVerticalRate"] = aircraft_.hasVerticalRate;
+    a["verticalRateMps"] = aircraft_.verticalRateMps;
+
+    JsonObject r = doc["route"].to<JsonObject>();
+    r["found"] = route_.found;
+    r["airlineName"] = route_.airlineName;
+    r["originMunicipality"] = route_.originMunicipality;
+    r["originIata"] = route_.originIata;
+    r["destMunicipality"] = route_.destMunicipality;
+    r["destIata"] = route_.destIata;
+
+    JsonObject t = doc["type"].to<JsonObject>();
+    t["found"] = type_.found;
+    t["type"] = type_.type;
+  }
+  http_json::saveToCache(settings::FLIGHTS_CACHE_KEY, doc);
+}
+
+void FlightsPage::loadFromCache() {
+  JsonDocument doc;
+  if (!http_json::loadCached(settings::FLIGHTS_CACHE_KEY, doc)) return;
+
+  hasData_ = true;
+  emptySky_ = doc["emptySky"] | true;
+
+  if (!emptySky_) {
+    JsonObject a = doc["aircraft"];
+    aircraft_ = AircraftState();
+    aircraft_.valid = true;
+    aircraft_.icao24 = a["icao24"] | "";
+    aircraft_.callsign = a["callsign"] | "";
+    aircraft_.hasBaroAltitude = a["hasBaroAltitude"] | false;
+    aircraft_.baroAltitudeM = a["baroAltitudeM"] | 0.0;
+    aircraft_.hasVelocity = a["hasVelocity"] | false;
+    aircraft_.velocityMps = a["velocityMps"] | 0.0;
+    aircraft_.hasTrueTrack = a["hasTrueTrack"] | false;
+    aircraft_.trueTrackDeg = a["trueTrackDeg"] | 0.0;
+    aircraft_.hasVerticalRate = a["hasVerticalRate"] | false;
+    aircraft_.verticalRateMps = a["verticalRateMps"] | 0.0;
+
+    JsonObject r = doc["route"];
+    route_ = RouteInfo();
+    route_.found = r["found"] | false;
+    route_.airlineName = r["airlineName"] | "";
+    route_.originMunicipality = r["originMunicipality"] | "";
+    route_.originIata = r["originIata"] | "";
+    route_.destMunicipality = r["destMunicipality"] | "";
+    route_.destIata = r["destIata"] | "";
+
+    JsonObject t = doc["type"];
+    type_ = AircraftInfo();
+    type_.found = t["found"] | false;
+    type_.type = t["type"] | "";
+  }
+  // No scheduler_.noteSuccess() here — cached, not confirmed live. isStale()
+  // should read true until a real fetch succeeds, same reasoning as bins.
+}
+
+bool FlightsPage::isStale() const { return scheduler_.isStale(millis()); }
+
+void FlightsPage::render(TFT_eSPI &tft) {
+  tft.fillScreen(theme::COLOR_BG);
+
+  if (emptySky_) {
+    tft.setFreeFont(theme::FONT_FLIGHT_HERO);
+    tft.setTextColor(theme::COLOR_TEXT, theme::COLOR_BG);
+    tft.setCursor(theme::MARGIN, 140);
+    tft.print("NO CONTACTS");
+
+    String clock = lastCheckClock();
+    tft.setFreeFont(theme::FONT_FLIGHT_DIM);
+    tft.setTextColor(theme::COLOR_TEXT_DIM, theme::COLOR_BG);
+    tft.setCursor(theme::MARGIN, 180);
+    tft.print(clock.length() ? ("Last check " + clock) : "Last check --:--");
+
+    if (isStale()) widgets::drawStaleDot(tft, tft.width() - 14, 14);
+    return;
+  }
+
+  int textX = theme::MARGIN + theme::LOGO_SIZE + theme::MARGIN;
+  String icaoPrefix =
+      aircraft_.callsign.length() >= 3 ? aircraft_.callsign.substring(0, 3) : aircraft_.callsign;
+  logos::draw(tft, icaoPrefix, theme::MARGIN, theme::MARGIN);
+
+  // Hero block: callsign / route / type, left-aligned with each other,
+  // top-aligned with the logo.
+  tft.setFreeFont(theme::FONT_FLIGHT_HERO);
+  tft.setTextColor(theme::COLOR_TEXT, theme::COLOR_BG);
+
+  int heroY = theme::MARGIN + 22;
+  tft.setCursor(textX, heroY);
+  tft.print(aircraft_.callsign.length() ? aircraft_.callsign : "UNKNOWN");
+  heroY += 26;
+
+  tft.setCursor(textX, heroY);
+  if (route_.found && route_.originIata.length() && route_.destIata.length()) {
+    tft.print(route_.originIata + "-" + route_.destIata);
+  } else {
+    tft.print("");  // route line omitted, per spec, when it doesn't resolve
+  }
+  heroY += 26;
+
+  tft.setCursor(textX, heroY);
+  if (type_.found && type_.type.length()) {
+    tft.print(type_.type);
+  }
+
+  // Telemetry rows, fixed-width label column so values line up as they
+  // change — this is why the font must be monospace.
+  int rowY = theme::MARGIN + theme::LOGO_SIZE + 40;
+  tft.setFreeFont(theme::FONT_FLIGHT_TELEMETRY);
+  tft.setTextColor(theme::COLOR_TEXT, theme::COLOR_BG);
+  int rowHeight = 26;
+
+  tft.setCursor(theme::MARGIN, rowY);
+  tft.print("Alt: " + formatAltitude(aircraft_.hasBaroAltitude, aircraft_.baroAltitudeM));
+  rowY += rowHeight;
+
+  tft.setCursor(theme::MARGIN, rowY);
+  tft.print("Spd: " + formatSpeed(aircraft_.hasVelocity, aircraft_.velocityMps));
+  rowY += rowHeight;
+
+  tft.setCursor(theme::MARGIN, rowY);
+  if (aircraft_.hasTrueTrack) {
+    tft.print("Trk: " + String((int)lround(aircraft_.trueTrackDeg)) + "deg " +
+              cardinalFor(aircraft_.trueTrackDeg));
+  } else {
+    tft.print("Trk: --");
+  }
+  rowY += rowHeight;
+
+  tft.setCursor(theme::MARGIN, rowY);
+  tft.print("Vr:  " + formatVerticalRate(aircraft_.hasVerticalRate, aircraft_.verticalRateMps));
+
+  // Municipality names, small and dimmed, at the bottom.
+  if (route_.found && (route_.originMunicipality.length() || route_.destMunicipality.length())) {
+    tft.setFreeFont(theme::FONT_FLIGHT_DIM);
+    tft.setTextColor(theme::COLOR_TEXT_DIM, theme::COLOR_BG);
+    tft.setCursor(theme::MARGIN, tft.height() - theme::MARGIN - 6);
+    tft.print(route_.originMunicipality + " -> " + route_.destMunicipality);
+  }
+
+  if (isStale()) widgets::drawStaleDot(tft, tft.width() - 14, 14);
+}

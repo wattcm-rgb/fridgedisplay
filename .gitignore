@@ -1,0 +1,7 @@
+.pio/
+.vscode/
+!.vscode/extensions.json
+.DS_Store
+
+# Real secrets — never commit. Copy secrets.h.example to secrets.h and fill it in.
+src/config/secrets.h

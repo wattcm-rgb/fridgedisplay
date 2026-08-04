@@ -1,0 +1,88 @@
+#include <Arduino.h>
+#include <TFT_eSPI.h>
+#include <esp_task_wdt.h>
+
+#include "PageManager.h"
+#include "Resilience.h"
+#include "config/pins.h"
+#include "config/secrets.h"
+#include "config/settings.h"
+#include "net/WifiManager.h"
+#include "pages/BinsPage.h"
+#include "pages/FlightsPage.h"
+#include "ui/TouchManager.h"
+
+// Networking here is bounded, synchronous HTTPS calls (settings::HTTP_TIMEOUT_MS)
+// on the main loop, not a separate task — see README's "Architecture notes"
+// for why that's the deliberate tradeoff rather than an oversight. The
+// hardware watchdog below is the backstop if a call somehow wedges past its
+// timeout anyway.
+
+TFT_eSPI tft;
+WifiManager wifiManager;
+TouchManager touchManager;
+
+BinsPage binsPage;
+FlightsPage flightsPage(OPENSKY_CLIENT_ID, OPENSKY_CLIENT_SECRET);
+Page *pageList[] = {&binsPage, &flightsPage};
+
+PageManager pageManager(pageList, sizeof(pageList) / sizeof(pageList[0]), wifiManager);
+
+unsigned long lastBacklightUpdateMs = 0;
+
+void applyBacklight() {
+  struct tm t;
+  // Default to dim if the clock hasn't synced yet — safer than blasting
+  // full brightness at 3am before NTP has had a chance to respond.
+  int duty = settings::BACKLIGHT_DIM;
+  if (getLocalTime(&t, 50)) {
+    bool fullHours = t.tm_hour >= settings::BACKLIGHT_FULL_START_HOUR &&
+                      t.tm_hour < settings::BACKLIGHT_DIM_START_HOUR;
+    duty = fullHours ? settings::BACKLIGHT_FULL : settings::BACKLIGHT_DIM;
+  }
+  ledcWrite(settings::BACKLIGHT_PWM_CHANNEL, duty);
+}
+
+void setup() {
+  Serial.begin(115200);
+
+  esp_task_wdt_init(settings::WATCHDOG_TIMEOUT_S, true /* panic + reboot on timeout */);
+  esp_task_wdt_add(NULL);
+
+  ledcSetup(settings::BACKLIGHT_PWM_CHANNEL, settings::BACKLIGHT_PWM_FREQ_HZ,
+            settings::BACKLIGHT_PWM_RESOLUTION_BITS);
+  ledcAttachPin(pins::TFT_PIN_BL, settings::BACKLIGHT_PWM_CHANNEL);
+  ledcWrite(settings::BACKLIGHT_PWM_CHANNEL, settings::BACKLIGHT_FULL);
+
+  tft.init();
+  tft.setRotation(settings::SCREEN_ROTATION);
+  tft.fillScreen(TFT_BLACK);
+
+  touchManager.begin();
+  wifiManager.begin(WIFI_SSID, WIFI_PASSWORD);
+}
+
+void loop() {
+  esp_task_wdt_reset();
+
+  wifiManager.loop();
+
+  if (touchManager.wasTapped()) {
+    pageManager.handleTouch();
+  }
+
+  unsigned long now = millis();
+  if (now - lastBacklightUpdateMs > 30000) {
+    applyBacklight();
+    lastBacklightUpdateMs = now;
+  }
+
+  pageManager.loop(tft);
+
+  if (resilience::consecutiveFailures() >= settings::MAX_CONSECUTIVE_FAILURES) {
+    Serial.println("5+ consecutive failures across all sources — rebooting.");
+    Serial.flush();
+    delay(100);
+    ESP.restart();
+  }
+}

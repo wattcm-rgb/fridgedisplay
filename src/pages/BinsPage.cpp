@@ -1,0 +1,198 @@
+#include "BinsPage.h"
+
+#include <WiFi.h>
+#include <time.h>
+
+#include "Resilience.h"
+#include "config/settings.h"
+#include "net/HttpJson.h"
+#include "ui/Theme.h"
+#include "ui/Widgets.h"
+
+BinsPage::BinsPage() : scheduler_(settings::BINS_FETCH_INTERVAL_MS) {}
+
+void BinsPage::tick(bool /*isActiveOrNext*/) {
+  unsigned long now = millis();
+
+  // Before the very first live fetch, try the NVS cache once so something
+  // renders even before WiFi comes up.
+  if (!hasData_ && !cacheLoadAttempted_) {
+    cacheLoadAttempted_ = true;
+    loadFromCache();
+  }
+
+  if (WiFi.status() != WL_CONNECTED) return;
+  if (!scheduler_.dueNow(now)) return;
+  doFetch();
+}
+
+void BinsPage::doFetch() {
+  scheduler_.noteAttempt(millis());
+
+  JsonDocument doc;
+  http_json::FetchResult result =
+      http_json::fetchJsonAndCache(settings::BINS_JSON_URL, settings::BINS_CACHE_KEY, doc);
+
+  if (result != http_json::FetchResult::OK) {
+    scheduler_.noteFailure();
+    resilience::recordFailure("bins", http_json::toString(result));
+    return;
+  }
+
+  scheduler_.noteSuccess(millis());
+  resilience::recordSuccess();
+  parseInto(doc);
+  hasData_ = true;
+}
+
+void BinsPage::loadFromCache() {
+  JsonDocument doc;
+  if (!http_json::loadCached(settings::BINS_CACHE_KEY, doc)) return;
+  parseInto(doc);
+  hasData_ = true;
+  // Deliberately do NOT call scheduler_.noteSuccess() here — this is cached
+  // data, not a confirmed-live fetch, so isStale() should keep reporting
+  // stale until a real fetch succeeds. That's the point of the stale dot.
+}
+
+void BinsPage::parseInto(JsonDocument &doc) {
+  nextGroup_.clear();
+  nextDate_ = "";
+  scheduleOutOfDate_ = false;
+
+  String today = todayIso();
+  JsonObject colours = doc["colours"].as<JsonObject>();
+  JsonArray collections = doc["collections"].as<JsonArray>();
+
+  // Pass 1: find the earliest date that isn't in the past. collections is
+  // NOT sorted in the source file — it comes grouped by bin type — but
+  // fixed-width ISO "YYYY-MM-DD" strings sort correctly with plain string
+  // comparison, so no date parsing is needed just to find the minimum.
+  String minDate;
+  for (JsonObject c : collections) {
+    const char *date = c["date"];
+    if (!date) continue;
+    if (today.length() > 0 && strcmp(date, today.c_str()) < 0) continue;
+    if (minDate.length() == 0 || strcmp(date, minDate.c_str()) < 0) minDate = date;
+  }
+
+  if (minDate.length() == 0) {
+    scheduleOutOfDate_ = true;
+    return;
+  }
+  nextDate_ = minDate;
+
+  // Pass 2: collect every bin sharing that date.
+  for (JsonObject c : collections) {
+    const char *date = c["date"];
+    const char *bin = c["bin"];
+    if (!date || !bin || minDate != date) continue;
+
+    String hex = "#FFFFFF";  // unknown bin key -> white, per spec
+    if (colours[bin].is<const char *>()) {
+      hex = colours[bin].as<const char *>();
+    }
+    nextGroup_.push_back({String(bin), hex});
+  }
+}
+
+bool BinsPage::isStale() const { return scheduler_.isStale(millis()); }
+
+String BinsPage::todayIso() {
+  struct tm t;
+  if (!getLocalTime(&t, 100)) return "";  // clock not synced yet
+  char buf[11];
+  strftime(buf, sizeof(buf), "%Y-%m-%d", &t);
+  return String(buf);
+}
+
+namespace {
+time_t isoToEpoch(const String &iso) {
+  struct tm t = {};
+  int y = 0, m = 0, d = 0;
+  sscanf(iso.c_str(), "%d-%d-%d", &y, &m, &d);
+  t.tm_year = y - 1900;
+  t.tm_mon = m - 1;
+  t.tm_mday = d;
+  t.tm_hour = 12;  // avoid DST-transition edge effects on the day math
+  return mktime(&t);
+}
+}  // namespace
+
+String BinsPage::dayWordFor(const String &isoDate) {
+  String today = todayIso();
+  if (today.length() == 0) return "";
+  if (isoDate == today) return "TODAY";
+
+  long diffDays = lround(difftime(isoToEpoch(isoDate), isoToEpoch(today)) / 86400.0);
+  if (diffDays == 1) return "TOMORROW";
+
+  time_t epoch = isoToEpoch(isoDate);
+  struct tm tmv;
+  localtime_r(&epoch, &tmv);
+  char buf[16];
+  strftime(buf, sizeof(buf), "%A", &tmv);
+  return String(buf);
+}
+
+String BinsPage::prettyDateFor(const String &isoDate) {
+  time_t epoch = isoToEpoch(isoDate);
+  struct tm tmv;
+  localtime_r(&epoch, &tmv);
+  char weekday[4], month[4], buf[24];
+  strftime(weekday, sizeof(weekday), "%a", &tmv);
+  strftime(month, sizeof(month), "%b", &tmv);
+  snprintf(buf, sizeof(buf), "%s %d %s", weekday, tmv.tm_mday, month);
+  return String(buf);
+}
+
+void BinsPage::render(TFT_eSPI &tft) {
+  tft.fillScreen(theme::COLOR_BG);
+
+  if (scheduleOutOfDate_) {
+    widgets::drawFittedCenteredText(tft, "SCHEDULE", tft.width() / 2, 130,
+                                     theme::FONT_DAY_WORD_LARGE, theme::FONT_DAY_WORD_SMALL,
+                                     theme::COLOR_TEXT);
+    widgets::drawFittedCenteredText(tft, "OUT OF DATE", tft.width() / 2, 180,
+                                     theme::FONT_DAY_WORD_SMALL, theme::FONT_DAY_WORD_SMALL,
+                                     theme::COLOR_TEXT);
+    if (isStale()) widgets::drawStaleDot(tft, tft.width() - 14, 14);
+    return;
+  }
+
+  // Colour block fills the upper half, split into equal horizontal bands
+  // when more than one bin shares the date.
+  int blockHeight = tft.height() / 2;
+  int bandCount = max((int)nextGroup_.size(), 1);
+  int bandHeight = blockHeight / bandCount;
+
+  for (int i = 0; i < (int)nextGroup_.size(); i++) {
+    const Entry &e = nextGroup_[i];
+    uint16_t bg = theme::hexToRgb565(e.colourHex.c_str());
+    uint16_t fg = theme::textColorFor(e.colourHex.c_str());
+    int y = i * bandHeight;
+    tft.fillRect(0, y, tft.width(), bandHeight, bg);
+
+    String label = widgets::capitalize(e.binKey);
+    tft.setFreeFont(theme::FONT_BIN_LABEL);
+    tft.setTextColor(fg, bg);
+    int w = tft.textWidth(label);
+    tft.setCursor(tft.width() / 2 - w / 2, y + bandHeight / 2 + 8);
+    tft.print(label);
+  }
+
+  String dw = dayWordFor(nextDate_);
+  if (dw.length() == 0) dw = "...";  // clock not synced yet
+  widgets::drawFittedCenteredText(tft, dw.c_str(), tft.width() / 2, blockHeight + 65,
+                                   theme::FONT_DAY_WORD_LARGE, theme::FONT_DAY_WORD_SMALL,
+                                   theme::COLOR_TEXT);
+
+  String pretty = prettyDateFor(nextDate_);
+  tft.setFreeFont(theme::FONT_DATE);
+  tft.setTextColor(theme::COLOR_TEXT_DIM, theme::COLOR_BG);
+  int pw = tft.textWidth(pretty);
+  tft.setCursor(tft.width() / 2 - pw / 2, blockHeight + 105);
+  tft.print(pretty);
+
+  if (isStale()) widgets::drawStaleDot(tft, tft.width() - 14, 14);
+}

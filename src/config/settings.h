@@ -1,0 +1,87 @@
+// Non-secret configuration. Anything that identifies you (WiFi password, API
+// keys) goes in secrets.h instead — see secrets.h.example.
+#pragma once
+
+#include <Arduino.h>
+
+namespace settings {
+
+// --- Display ----------------------------------------------------------
+constexpr int SCREEN_WIDTH = 240;
+constexpr int SCREEN_HEIGHT = 320;
+constexpr int SCREEN_ROTATION = 0;  // portrait; TFT_eSPI rotation value
+
+// --- Page rotation ------------------------------------------------------
+constexpr unsigned long ROTATION_INTERVAL_MS = 15UL * 1000;
+constexpr unsigned long TOUCH_PAUSE_MS = 60UL * 1000;
+
+// --- Backlight ------------------------------------------------------------
+// PWM 0-255. Dimming doubles as a liveness signal (see spec) — if it never
+// dims, the clock or the backlight loop has stopped running.
+constexpr int BACKLIGHT_FULL = 255;
+constexpr int BACKLIGHT_DIM = 38;  // ~15%
+constexpr int BACKLIGHT_FULL_START_HOUR = 6;   // 06:00 local
+constexpr int BACKLIGHT_DIM_START_HOUR = 23;   // 23:00 local
+constexpr int BACKLIGHT_PWM_FREQ_HZ = 5000;
+constexpr int BACKLIGHT_PWM_RESOLUTION_BITS = 8;
+constexpr int BACKLIGHT_PWM_CHANNEL = 0;
+
+// --- Clock / NTP ------------------------------------------------------
+// POSIX TZ string: Europe/London with automatic BST handling.
+constexpr const char *TZ_EUROPE_LONDON = "GMT0BST,M3.5.0/1,M10.5.0";
+constexpr const char *NTP_SERVER_1 = "pool.ntp.org";
+constexpr const char *NTP_SERVER_2 = "time.google.com";
+
+// --- WiFi -------------------------------------------------------------
+constexpr unsigned long WIFI_RECONNECT_CHECK_MS = 5UL * 1000;
+
+// --- Watchdog / resilience ---------------------------------------------
+constexpr unsigned long WATCHDOG_TIMEOUT_S = 30;
+constexpr int MAX_CONSECUTIVE_FAILURES = 5;  // across all sources -> reboot
+constexpr unsigned long BACKOFF_INITIAL_MS = 10UL * 1000;
+constexpr unsigned long BACKOFF_CAP_MS = 15UL * 60 * 1000;
+constexpr int STALE_MULTIPLIER = 2;  // stale indicator shown past 2x interval
+constexpr unsigned long HTTP_TIMEOUT_MS = 8000;  // bounds a single HTTPS call;
+// the watchdog (above) is the backstop if a call somehow wedges past this.
+
+// --- Bins ---------------------------------------------------------------
+constexpr const char *BINS_JSON_URL =
+    "https://raw.githubusercontent.com/wattcm-rgb/fridgedisplay/main/bins.json";
+constexpr unsigned long BINS_FETCH_INTERVAL_MS = 12UL * 60 * 60 * 1000;
+constexpr const char *BINS_CACHE_KEY = "bins";
+
+// --- Flights --------------------------------------------------------------
+// Home location (Lenzie, central Scotland).
+constexpr double HOME_LAT = 55.924806452113664;
+constexpr double HOME_LON = -4.171899231778254;
+// Bounding box margin in degrees. Keep small: OpenSky's credit cost scales
+// with box area. ~0.15 deg is roughly a 15-20km box at this latitude.
+constexpr double BOX_MARGIN_DEG = 0.15;
+constexpr double BOX_LAMIN = HOME_LAT - BOX_MARGIN_DEG;
+constexpr double BOX_LAMAX = HOME_LAT + BOX_MARGIN_DEG;
+constexpr double BOX_LOMIN = HOME_LON - BOX_MARGIN_DEG;
+constexpr double BOX_LOMAX = HOME_LON + BOX_MARGIN_DEG;
+
+constexpr unsigned long FLIGHTS_FETCH_INTERVAL_MS = 45UL * 1000;
+constexpr const char *FLIGHTS_CACHE_KEY = "flights";
+
+constexpr const char *OPENSKY_TOKEN_URL =
+    "https://auth.opensky-network.org/auth/realms/opensky-network/protocol/openid-connect/token";
+constexpr const char *OPENSKY_STATES_URL = "https://opensky-network.org/api/states/all";
+constexpr const char *ADSBDB_CALLSIGN_URL = "https://api.adsbdb.com/v0/callsign/";
+constexpr const char *ADSBDB_AIRCRAFT_URL = "https://api.adsbdb.com/v0/aircraft/";
+
+constexpr int ADSBDB_ROUTE_CACHE_SIZE = 32;
+constexpr int ADSBDB_AIRCRAFT_CACHE_SIZE = 32;
+
+// Units for display. Do all conversion at render time; store SI internally
+// (OpenSky gives metres / m/s).
+enum class AltUnit { FEET, METRES };
+enum class SpdUnit { MPH, KNOTS, KMH };
+enum class VrUnit { FEET_PER_S, FPM, MPS };
+
+constexpr AltUnit UNITS_ALT = AltUnit::FEET;
+constexpr SpdUnit UNITS_SPD = SpdUnit::MPH;
+constexpr VrUnit UNITS_VR = VrUnit::FEET_PER_S;
+
+}  // namespace settings
