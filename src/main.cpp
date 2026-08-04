@@ -45,21 +45,33 @@ void applyBacklight() {
 
 void setup() {
   Serial.begin(115200);
+  delay(200);  // give the USB-CDC host time to attach before we print anything
+  Serial.println("boot: start");
 
   esp_task_wdt_init(settings::WATCHDOG_TIMEOUT_S, true /* panic + reboot on timeout */);
   esp_task_wdt_add(NULL);
+  Serial.println("boot: watchdog armed");
 
   ledcSetup(settings::BACKLIGHT_PWM_CHANNEL, settings::BACKLIGHT_PWM_FREQ_HZ,
             settings::BACKLIGHT_PWM_RESOLUTION_BITS);
   ledcAttachPin(pins::TFT_PIN_BL, settings::BACKLIGHT_PWM_CHANNEL);
   ledcWrite(settings::BACKLIGHT_PWM_CHANNEL, settings::BACKLIGHT_FULL);
+  Serial.println("boot: backlight on");
 
   tft.init();
   tft.setRotation(settings::SCREEN_ROTATION);
   tft.fillScreen(TFT_BLACK);
+  Serial.println("boot: tft init done");
 
-  touchManager.begin();
+  // TEMPORARILY DISABLED for diagnosis — touchManager.begin() is the prime
+  // suspect for the boot hang. If this build boots cleanly, that confirms
+  // it; if it still hangs, the problem is elsewhere and this rules touch
+  // out entirely.
+  // touchManager.begin();
+  Serial.println("boot: touch skipped (diagnostic build)");
+
   wifiManager.begin(WIFI_SSID, WIFI_PASSWORD);
+  Serial.println("boot: wifi begin() returned, entering loop()");
 }
 
 void loop() {
