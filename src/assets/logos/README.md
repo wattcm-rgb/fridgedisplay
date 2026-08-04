@@ -4,21 +4,17 @@
 prefix (`BAW`, `EZY`, `RYR`, ...) and falls back to a deterministic
 hashed-colour circle with the prefix lettered on it when no bitmap is
 registered — see `FRIDGE-DISPLAY-SPEC.md`'s "Fallback when there's no logo"
-section. That fallback is the spec's own design, not a stopgap: it's
-colour-hashed rather than brand-derived specifically so it doesn't need any
-airline artwork at all.
+section.
 
-**The table currently ships empty.** I didn't source real airline logo
-files for it — this repo (`fridgedisplay`) is public, and embedding
-trademarked logo bitmaps as committed, redistributed assets in a public repo
-isn't something I'll do automatically. Two ways to get real logos in:
+**The table ships with 40 generated badges**, not scraped logo artwork —
+each is a rounded rect in the airline's real brand colour with its ICAO
+code on it (`tools/svg_badges_to_headers.py`, source SVGs in
+`glasgow_airspace_airlines_logos_bundle.zip`). Safe to commit to a public
+repo since there's no actual trademarked imagery involved, just colour +
+text. `logos::accentColorFor()` exposes each badge's brand colour
+separately too, e.g. for the divider bar on the flights page.
 
-1. Make this repo private, then add real logos here yourself, or
-2. Keep the repo public and keep using the hashed-colour fallback — it's
-   deterministic and was explicitly designed to "never leave a blank gap",
-   so this is a legitimate long-term option, not just a placeholder.
-
-## Adding a real logo
+## Adding a real logo (actual artwork, not a generated badge)
 
 1. Get a square-ish PNG of the logo, ideally with a transparent or solid
    background.
@@ -28,10 +24,20 @@ isn't something I'll do automatically. Two ways to get real logos in:
    ```
    This writes `src/assets/logos/LogoBAW.h` containing a `kLogoBAW` PROGMEM
    `uint16_t[4096]` array (64x64 RGB565).
-3. In `LogoTable.cpp`, `#include "LogoBAW.h"` and add a row to `kTable`:
+3. In `LogoTable.cpp`, `#include "LogoBAW.h"` and add a row to `kTable`
+   (fourth field is the brand colour hex, used for the accent bar):
    ```cpp
-   {"BAW", kLogoBAW},
+   {"BAW", kLogoBAW, "#01295C"},
    ```
 
-Repeat per airline. ICAO prefixes covered by the spec's reference list:
-`BAW EZY RYR LOG KLM DLH AFR UAE QTR TAP EIN VIR AAL UAL DAL ACA WUK JBU NAX SAS`.
+Since this replaces committed artwork with *real* trademarked logo images,
+consider whether you want the repo private before doing this — unlike the
+generated badges above, actual logo files are a different call.
+
+## Regenerating/extending the generated badge set
+
+`tools/svg_badges_to_headers.py path/to/logos_svg_dir` batch-converts a
+folder of the simple `<rect>` + `<text>` badge SVGs (see any file in
+`glasgow_airspace_airlines_logos_bundle.zip` for the expected shape) into
+headers, and prints the `#include`/`kTable` lines to paste into
+`LogoTable.cpp`.

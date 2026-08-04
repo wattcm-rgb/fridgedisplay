@@ -129,13 +129,13 @@ survive a reboot with no network) — revisit this if that matters to you.
 
 ## Airline logos
 
-`src/assets/logos/LogoTable.cpp`'s lookup table starts **empty** — see
-`src/assets/logos/README.md` for why (short version: this repo is public,
-and embedding trademarked logo bitmaps as committed assets isn't something
-done automatically). Every airline currently renders via the spec's own
-hashed-colour fallback circle, which was designed to need no artwork at all.
-`tools/png_to_rgb565.py` is ready for you to add real ones later, privately
-or otherwise — see that README for the exact steps.
+`src/assets/logos/LogoTable.cpp` ships with 40 generated brand-coloured
+badges (rounded rect + real brand colour + ICAO code — not scraped logo
+artwork, so safe in a public repo) covering airlines commonly seen over
+central Scotland. Anything not in the table falls back to the spec's own
+deterministic hashed-colour circle. See `src/assets/logos/README.md` for
+how the badge set was generated and how to add real logo artwork or extend
+the badge set further.
 
 ## Troubleshooting
 

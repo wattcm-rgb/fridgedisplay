@@ -2,19 +2,77 @@
 
 #include "ui/Theme.h"
 
+#include "LogoAAL.h"
+#include "LogoACA.h"
+#include "LogoAEE.h"
+#include "LogoAFR.h"
+#include "LogoBAW.h"
+#include "LogoCAI.h"
+#include "LogoCLX.h"
+#include "LogoCPA.h"
+#include "LogoDAL.h"
+#include "LogoDHL.h"
+#include "LogoDLH.h"
+#include "LogoEDW.h"
+#include "LogoEIN.h"
+#include "LogoETD.h"
+#include "LogoEWG.h"
+#include "LogoEXS.h"
+#include "LogoEZY.h"
+#include "LogoFDX.h"
+#include "LogoFIN.h"
+#include "LogoIBE.h"
+#include "LogoICE.h"
+#include "LogoKLM.h"
+#include "LogoLOG.h"
+#include "LogoNAX.h"
+#include "LogoQTR.h"
+#include "LogoRYR.h"
+#include "LogoSAS.h"
+#include "LogoSIA.h"
+#include "LogoSWR.h"
+#include "LogoSXS.h"
+#include "LogoTHY.h"
+#include "LogoTOM.h"
+#include "LogoTRA.h"
+#include "LogoTSC.h"
+#include "LogoUAE.h"
+#include "LogoUAL.h"
+#include "LogoUPS.h"
+#include "LogoVIR.h"
+#include "LogoWJA.h"
+#include "LogoWZZ.h"
+
 namespace logos {
 namespace {
 
 struct Entry {
   const char *prefix;
   const uint16_t *bitmap;  // 64x64 RGB565, PROGMEM
+  const char *brandHex;    // same colour as the badge background
 };
 
-// Empty for now — see README.md in this folder. Once you've run
-// tools/png_to_rgb565.py on a logo PNG, #include its generated header above
-// and replace this with `const Entry kTable[] = { {"BAW", kLogoBAW}, ... };`.
-const Entry *const kTable = nullptr;
-constexpr size_t kTableSize = 0;
+// Generated brand-coloured badges (rounded rect + ICAO code), not scraped
+// logo artwork — see tools/svg_badges_to_headers.py and
+// glasgow_airspace_airlines_logos_bundle.zip. Covers airlines commonly seen
+// over central Scotland; anything else falls back to the hashed circle.
+const Entry kTable[] = {
+    {"AAL", kLogoAAL, "#0078D2"}, {"ACA", kLogoACA, "#F01428"}, {"AEE", kLogoAEE, "#002B49"},
+    {"AFR", kLogoAFR, "#002157"}, {"BAW", kLogoBAW, "#01295C"}, {"CAI", kLogoCAI, "#CC1231"},
+    {"CLX", kLogoCLX, "#E2001A"}, {"CPA", kLogoCPA, "#006564"}, {"DAL", kLogoDAL, "#003A70"},
+    {"DHL", kLogoDHL, "#FFCC00"}, {"DLH", kLogoDLH, "#05164D"}, {"EDW", kLogoEDW, "#D71920"},
+    {"EIN", kLogoEIN, "#006272"}, {"ETD", kLogoETD, "#BD9B60"}, {"EWG", kLogoEWG, "#631A54"},
+    {"EXS", kLogoEXS, "#E0001B"}, {"EZY", kLogoEZY, "#FF6600"}, {"FDX", kLogoFDX, "#4D148C"},
+    {"FIN", kLogoFIN, "#0B1560"}, {"IBE", kLogoIBE, "#D7192D"}, {"ICE", kLogoICE, "#00205B"},
+    {"KLM", kLogoKLM, "#00A1DE"}, {"LOG", kLogoLOG, "#DDA726"}, {"NAX", kLogoNAX, "#D81939"},
+    {"QTR", kLogoQTR, "#5C0632"}, {"RYR", kLogoRYR, "#073590"}, {"SAS", kLogoSAS, "#000080"},
+    {"SIA", kLogoSIA, "#00205B"}, {"SWR", kLogoSWR, "#E0001B"}, {"SXS", kLogoSXS, "#F39200"},
+    {"THY", kLogoTHY, "#C70A10"}, {"TOM", kLogoTOM, "#73CBE3"}, {"TRA", kLogoTRA, "#00D66C"},
+    {"TSC", kLogoTSC, "#00A4E4"}, {"UAE", kLogoUAE, "#D71A21"}, {"UAL", kLogoUAL, "#002244"},
+    {"UPS", kLogoUPS, "#351C15"}, {"VIR", kLogoVIR, "#CF0A2C"}, {"WJA", kLogoWJA, "#004B87"},
+    {"WZZ", kLogoWZZ, "#C60C30"},
+};
+constexpr size_t kTableSize = sizeof(kTable) / sizeof(kTable[0]);
 
 const Entry *findEntry(const String &prefix) {
   for (size_t i = 0; i < kTableSize; i++) {
@@ -23,8 +81,8 @@ const Entry *findEntry(const String &prefix) {
   return nullptr;
 }
 
-// FNV-1a over the prefix, so the same airline always maps to the same
-// colour without needing any artwork.
+// FNV-1a over the prefix, so an airline not in kTable still always maps to
+// the same colour without needing any artwork.
 uint16_t hashColor(const String &prefix) {
   uint32_t h = 2166136261u;
   for (size_t i = 0; i < prefix.length(); i++) {
@@ -59,6 +117,12 @@ void draw(TFT_eSPI &tft, const String &icaoPrefix, int x, int y) {
     return;
   }
   drawFallback(tft, icaoPrefix, x, y);
+}
+
+uint16_t accentColorFor(const String &icaoPrefix) {
+  const Entry *e = findEntry(icaoPrefix);
+  if (e) return theme::hexToRgb565(e->brandHex);
+  return hashColor(icaoPrefix);
 }
 
 }  // namespace logos

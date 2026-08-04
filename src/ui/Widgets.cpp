@@ -27,6 +27,17 @@ void drawFittedCenteredText(TFT_eSPI &tft, const char *text, int centerX, int y,
   tft.print(text);
 }
 
+void drawFittedText(TFT_eSPI &tft, const char *text, int x, int y, int maxWidth,
+                     const GFXfont *preferredFont, const GFXfont *fallbackFont, uint16_t color) {
+  tft.setFreeFont(preferredFont);
+  if (tft.textWidth(text) > maxWidth) {
+    tft.setFreeFont(fallbackFont);
+  }
+  tft.setTextColor(color, theme::COLOR_BG);
+  tft.setCursor(x, y);
+  tft.print(text);
+}
+
 void drawStaleDot(TFT_eSPI &tft, int x, int y) {
   tft.fillCircle(x, y, 4, theme::COLOR_STALE_DOT);
 }

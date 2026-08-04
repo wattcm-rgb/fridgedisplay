@@ -19,6 +19,14 @@ void drawFittedCenteredText(TFT_eSPI &tft, const char *text, int centerX, int y,
 void drawText(TFT_eSPI &tft, const char *text, int x, int y, const GFXfont *font,
               uint16_t color, uint16_t bgColor = -1);
 
+// Left-aligned version of drawFittedCenteredText: uses preferredFont unless
+// it would exceed maxWidth, in which case it drops to fallbackFont. Used
+// for flight telemetry lines, whose length varies with the actual numbers
+// (a 5-digit altitude vs a 3-digit one) in a way that's impractical to
+// pre-size for.
+void drawFittedText(TFT_eSPI &tft, const char *text, int x, int y, int maxWidth,
+                     const GFXfont *preferredFont, const GFXfont *fallbackFont, uint16_t color);
+
 // Small filled circle in the corner indicating the shown data is stale
 // (older than settings::STALE_MULTIPLIER x its refresh interval).
 void drawStaleDot(TFT_eSPI &tft, int x, int y);

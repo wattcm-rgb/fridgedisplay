@@ -270,6 +270,7 @@ void FlightsPage::render(TFT_eSPI &tft) {
   String icaoPrefix =
       aircraft_.callsign.length() >= 3 ? aircraft_.callsign.substring(0, 3) : aircraft_.callsign;
   logos::draw(tft, icaoPrefix, theme::MARGIN, top + theme::MARGIN);
+  uint16_t accent = logos::accentColorFor(icaoPrefix);
 
   // Hero block: callsign / route / type, left-aligned with each other,
   // top-aligned with the logo.
@@ -294,32 +295,32 @@ void FlightsPage::render(TFT_eSPI &tft) {
     tft.print(type_.type);
   }
 
-  // Telemetry rows, fixed-width label column so values line up as they
-  // change — this is why the font must be monospace.
-  int rowY = top + theme::MARGIN + theme::LOGO_SIZE + 40;
-  tft.setFreeFont(theme::FONT_FLIGHT_TELEMETRY);
-  tft.setTextColor(theme::COLOR_TEXT, theme::COLOR_BG);
-  int rowHeight = 26;
+  // A thin bar in the airline's own brand colour, spanning the full width —
+  // separates the identity block above from the numbers below, and ties the
+  // page to that specific airline even where the logo itself is a fallback.
+  int dividerY = top + theme::MARGIN + theme::LOGO_SIZE + 14;
+  tft.fillRect(0, dividerY, tft.width(), 3, accent);
 
-  tft.setCursor(theme::MARGIN, rowY);
-  tft.print("Alt: " + formatAltitude(aircraft_.hasBaroAltitude, aircraft_.baroAltitudeM));
-  rowY += rowHeight;
+  // Telemetry as two dense combined lines rather than four separate ones —
+  // shrinks to a smaller monospace font if the actual numbers (a 5-digit
+  // altitude, say) would otherwise run off the edge of the screen.
+  int maxLineWidth = tft.width() - 2 * theme::MARGIN;
+  int rowY = dividerY + 34;
 
-  tft.setCursor(theme::MARGIN, rowY);
-  tft.print("Spd: " + formatSpeed(aircraft_.hasVelocity, aircraft_.velocityMps));
-  rowY += rowHeight;
+  String line1 = "Alt:" + formatAltitude(aircraft_.hasBaroAltitude, aircraft_.baroAltitudeM) +
+                 ",Spd:" + formatSpeed(aircraft_.hasVelocity, aircraft_.velocityMps);
+  widgets::drawFittedText(tft, line1.c_str(), theme::MARGIN, rowY, maxLineWidth,
+                           theme::FONT_FLIGHT_TELEMETRY, theme::FONT_FLIGHT_DIM, theme::COLOR_TEXT);
+  rowY += 30;
 
-  tft.setCursor(theme::MARGIN, rowY);
-  if (aircraft_.hasTrueTrack) {
-    tft.print("Trk: " + String((int)lround(aircraft_.trueTrackDeg)) + "deg " +
-              cardinalFor(aircraft_.trueTrackDeg));
-  } else {
-    tft.print("Trk: --");
-  }
-  rowY += rowHeight;
-
-  tft.setCursor(theme::MARGIN, rowY);
-  tft.print("Vr:  " + formatVerticalRate(aircraft_.hasVerticalRate, aircraft_.verticalRateMps));
+  String trkStr = aircraft_.hasTrueTrack
+                      ? String((int)lround(aircraft_.trueTrackDeg)) + "deg" +
+                            cardinalFor(aircraft_.trueTrackDeg)
+                      : String("--");
+  String line2 =
+      "Trk:" + trkStr + ",Vr:" + formatVerticalRate(aircraft_.hasVerticalRate, aircraft_.verticalRateMps);
+  widgets::drawFittedText(tft, line2.c_str(), theme::MARGIN, rowY, maxLineWidth,
+                           theme::FONT_FLIGHT_TELEMETRY, theme::FONT_FLIGHT_DIM, theme::COLOR_TEXT);
 
   // Municipality names, small and dimmed, at the bottom.
   if (route_.found && (route_.originMunicipality.length() || route_.destMunicipality.length())) {
