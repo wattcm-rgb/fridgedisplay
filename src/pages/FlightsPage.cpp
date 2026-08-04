@@ -118,7 +118,14 @@ void FlightsPage::doFetch() {
   AircraftState state;
   if (!openSky_.fetchClosest(state)) {
     scheduler_.noteFailure();
-    resilience::recordFailure("flights", "OpenSky fetch failed");
+    // Only count toward the device-wide reboot threshold if OpenSky was
+    // genuinely unreachable — a rejection (e.g. bad client_id/secret) is
+    // never fixed by rebooting, and shouldn't take bins down with it.
+    if (openSky_.lastFailureWasNetworkLevel()) {
+      resilience::recordFailure("flights", "OpenSky unreachable");
+    } else {
+      resilience::recordRejection("flights", "OpenSky rejected the request — check credentials");
+    }
     return;
   }
 

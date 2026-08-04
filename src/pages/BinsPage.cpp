@@ -35,7 +35,15 @@ void BinsPage::doFetch() {
 
   if (result != http_json::FetchResult::OK) {
     scheduler_.noteFailure();
-    resilience::recordFailure("bins", http_json::toString(result));
+    // Only a genuine network-level failure (can't reach GitHub at all)
+    // counts toward the device-wide reboot threshold. An HTTP or parse
+    // error means we reached the server — rebooting the whole device
+    // wouldn't fix a malformed file, and shouldn't disrupt other pages.
+    if (result == http_json::FetchResult::NETWORK_ERROR) {
+      resilience::recordFailure("bins", http_json::toString(result));
+    } else {
+      resilience::recordRejection("bins", http_json::toString(result));
+    }
     return;
   }
 

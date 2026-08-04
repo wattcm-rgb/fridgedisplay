@@ -34,11 +34,20 @@ class OpenSkyClient {
   // Returns false only on auth/network/parse failure.
   bool fetchClosest(AircraftState &out);
 
+  // Valid after fetchClosest() returns false. True if the failure means we
+  // never got a response at all (no WiFi, connect/DNS failure) — false if
+  // we reached the server and it gave a definitive rejection (bad
+  // credentials, 429, malformed body). Callers use this to decide whether
+  // the failure should count toward a device-wide reboot: only the former
+  // plausibly gets fixed by one.
+  bool lastFailureWasNetworkLevel() const { return lastFailureWasNetworkLevel_; }
+
  private:
   String clientId_;
   String clientSecret_;
   String token_;
   unsigned long tokenExpiresAt_ = 0;  // millis()
+  bool lastFailureWasNetworkLevel_ = true;
 
   bool ensureToken();
   bool requestToken();

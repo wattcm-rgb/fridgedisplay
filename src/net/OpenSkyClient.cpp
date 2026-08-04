@@ -54,14 +54,20 @@ OpenSkyClient::OpenSkyClient(const char *clientId, const char *clientSecret)
     : clientId_(clientId), clientSecret_(clientSecret) {}
 
 bool OpenSkyClient::requestToken() {
-  if (WiFi.status() != WL_CONNECTED) return false;
+  if (WiFi.status() != WL_CONNECTED) {
+    lastFailureWasNetworkLevel_ = true;
+    return false;
+  }
 
   WiFiClientSecure client;
   client.setInsecure();
   HTTPClient http;
   http.setConnectTimeout(settings::HTTP_TIMEOUT_MS);
   http.setTimeout(settings::HTTP_TIMEOUT_MS);
-  if (!http.begin(client, settings::OPENSKY_TOKEN_URL)) return false;
+  if (!http.begin(client, settings::OPENSKY_TOKEN_URL)) {
+    lastFailureWasNetworkLevel_ = true;
+    return false;
+  }
   http.addHeader("Content-Type", "application/x-www-form-urlencoded");
 
   String body = "grant_type=client_credentials&client_id=" + clientId_ +
@@ -69,17 +75,27 @@ bool OpenSkyClient::requestToken() {
   int status = http.POST(body);
   if (status != 200) {
     http.end();
+    // status <= 0 means we never got a response at all (connect/DNS/TLS
+    // failure). A positive status means the auth server responded and
+    // rejected us — almost always a wrong client_id/client_secret.
+    lastFailureWasNetworkLevel_ = (status <= 0);
     return false;
   }
 
   JsonDocument doc;
   DeserializationError err = deserializeJson(doc, http.getStream());
   http.end();
-  if (err) return false;
+  if (err) {
+    lastFailureWasNetworkLevel_ = false;  // got a response, just couldn't parse it
+    return false;
+  }
 
   const char *tok = doc["access_token"];
   long expiresIn = doc["expires_in"] | 1800L;
-  if (!tok) return false;
+  if (!tok) {
+    lastFailureWasNetworkLevel_ = false;  // valid JSON, just not shaped as expected
+    return false;
+  }
 
   token_ = tok;
   // Refresh a little early rather than racing the actual expiry.
@@ -112,7 +128,10 @@ bool OpenSkyClient::fetchClosest(AircraftState &out) {
     status = getStatesOnce(url, token_, doc);
   }
 
-  if (status != 200) return false;  // includes 429 — generic backoff handles pacing
+  if (status != 200) {
+    lastFailureWasNetworkLevel_ = (status <= 0);  // includes 429 — a reachable-but-rejected response
+    return false;  // generic backoff (FetchScheduler) handles retry pacing either way
+  }
 
   JsonVariant states = doc["states"];
   if (!states.is<JsonArray>()) {

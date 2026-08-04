@@ -1,0 +1,13 @@
+# Custom partition table — this project doesn't use SPIFFS (no fonts/assets
+# loaded from a filesystem; everything's compiled in via PROGMEM), so that
+# space goes to a much bigger NVS partition instead. The stock
+# default_16MB.csv only gives NVS 20KB, which isn't reliably enough to cache
+# an ~11KB bins.json payload alongside WiFi credentials and the flights
+# cache. 256KB gives comfortable headroom as bins.json grows over time.
+#
+# Name,     Type, SubType,  Offset,   Size,
+nvs,        data, nvs,      0x9000,   0x40000,
+otadata,    data, ota,      0x49000,  0x2000,
+app0,       app,  ota_0,    0x50000,  0x640000,
+app1,       app,  ota_1,    0x690000, 0x640000,
+coredump,   data, coredump, 0xcd0000, 0x10000,
