@@ -10,7 +10,6 @@
 #include "net/WifiManager.h"
 #include "pages/BinsPage.h"
 #include "pages/FlightsPage.h"
-#include "pages/TestPage.h"  // TEMPORARY — swipe test target, see TestPage.h
 #include "ui/TouchManager.h"
 
 // Networking here is bounded, synchronous HTTPS calls (settings::HTTP_TIMEOUT_MS)
@@ -25,8 +24,7 @@ TouchManager touchManager;
 
 BinsPage binsPage;
 FlightsPage flightsPage(OPENSKY_CLIENT_ID, OPENSKY_CLIENT_SECRET);
-TestPage testPage;  // TEMPORARY — guaranteed-has-data swipe target
-Page *pageList[] = {&binsPage, &flightsPage, &testPage};
+Page *pageList[] = {&binsPage, &flightsPage};
 
 PageManager pageManager(pageList, sizeof(pageList) / sizeof(pageList[0]), wifiManager);
 
