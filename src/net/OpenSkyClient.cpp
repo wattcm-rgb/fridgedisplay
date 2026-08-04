@@ -26,10 +26,9 @@ double greatCircleKm(double lat1, double lon1, double lat2, double lon2) {
   return R * c;
 }
 
-// One HTTP GET attempt against the states endpoint. Returns the HTTP status
-// (or a negative libcurl-style error) and, on 200, deserializes into doc.
-int getStatesOnce(const String &url, const String &bearerToken, JsonDocument &doc) {
-  if (WiFi.status() != WL_CONNECTED) return -1;
+// A single attempt: connect, GET, parse. Returns the HTTP status (or a
+// negative HTTPClient error code) and, on 200, deserializes into doc.
+int getStatesAttempt(const String &url, const String &bearerToken, JsonDocument &doc) {
   WiFiClientSecure client;
   client.setInsecure();
   HTTPClient http;
@@ -45,6 +44,19 @@ int getStatesOnce(const String &url, const String &bearerToken, JsonDocument &do
     return err ? -2 : 200;
   }
   http.end();
+  return status;
+}
+
+// opensky-network.org's main domain has intermittently failed at the "send
+// header" stage right after a successful connect — a known flaky pattern
+// with ESP32's TLS stack against some CDN-fronted hosts, not something a
+// single dropped connection should be treated as a hard failure for. One
+// immediate retry with a fresh connection clears it in most cases; if it
+// still fails, that's a genuine failure and gets reported as such.
+int getStatesOnce(const String &url, const String &bearerToken, JsonDocument &doc) {
+  if (WiFi.status() != WL_CONNECTED) return -1;
+  int status = getStatesAttempt(url, bearerToken, doc);
+  if (status <= 0) status = getStatesAttempt(url, bearerToken, doc);
   return status;
 }
 
@@ -137,7 +149,8 @@ bool OpenSkyClient::fetchClosest(AircraftState &out) {
   if (status != 200) {
     lastFailureWasNetworkLevel_ = (status <= 0);  // includes 429 — a reachable-but-rejected response
     lastFailureDetail_ = "states: GET status " + String(status) +
-                         (status <= 0 ? " (" + HTTPClient::errorToString(status) + ")" : "");
+                         (status <= 0 ? " (" + HTTPClient::errorToString(status) + ")" : "") +
+                         ", free heap " + String(ESP.getFreeHeap());
     return false;  // generic backoff (FetchScheduler) handles retry pacing either way
   }
 
