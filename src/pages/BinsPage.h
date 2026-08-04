@@ -18,6 +18,11 @@ class BinsPage : public Page {
   void render(TFT_eSPI &tft) override;
   bool hasData() const override { return hasData_; }
   bool isStale() const override;
+  bool consumeDirty() override {
+    bool d = dirty_;
+    dirty_ = false;
+    return d;
+  }
 
  private:
   struct Entry {
@@ -28,6 +33,7 @@ class BinsPage : public Page {
   FetchScheduler scheduler_;
   bool hasData_ = false;
   bool cacheLoadAttempted_ = false;
+  bool dirty_ = false;
   bool scheduleOutOfDate_ = false;
   String nextDate_;  // "YYYY-MM-DD" of the next upcoming collection
   std::vector<Entry> nextGroup_;  // all bins sharing nextDate_

@@ -43,6 +43,7 @@ void BinsPage::doFetch() {
   resilience::recordSuccess();
   parseInto(doc);
   hasData_ = true;
+  dirty_ = true;
 }
 
 void BinsPage::loadFromCache() {
@@ -50,6 +51,7 @@ void BinsPage::loadFromCache() {
   if (!http_json::loadCached(settings::BINS_CACHE_KEY, doc)) return;
   parseInto(doc);
   hasData_ = true;
+  dirty_ = true;
   // Deliberately do NOT call scheduler_.noteSuccess() here — this is cached
   // data, not a confirmed-live fetch, so isStale() should keep reporting
   // stale until a real fetch succeeds. That's the point of the stale dot.

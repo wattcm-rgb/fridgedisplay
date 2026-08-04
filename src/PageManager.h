@@ -1,4 +1,4 @@
-// Owns the list of pages, auto-rotation timing, touch-pause behaviour, and
+// Owns the list of pages, auto-rotation timing, swipe-pause behaviour, and
 // the "no page has data" status screen. Adding a page means adding it to the
 // list passed in here — nothing in this class is bins- or flights-specific.
 #pragma once
@@ -13,12 +13,14 @@ class PageManager {
   PageManager(Page **pages, size_t count, WifiManager &wifi);
 
   // Call every loop(). Ticks all pages (so fetch scheduling keeps running
-  // regardless of what's on screen) and renders whichever page is current.
+  // regardless of what's on screen) and renders whichever page is current —
+  // but only actually redraws when something changed, to avoid flickering
+  // the screen on every call.
   void loop(TFT_eSPI &tft);
 
-  // Call when a tap is detected: advances one page and pauses auto-rotation
-  // for settings::TOUCH_PAUSE_MS.
-  void handleTouch();
+  // direction > 0 moves forward, < 0 moves back. Pauses auto-rotation for
+  // settings::TOUCH_PAUSE_MS either way.
+  void handleSwipe(int direction);
 
  private:
   Page **pages_;
@@ -28,8 +30,16 @@ class PageManager {
   unsigned long lastRotate_ = 0;
   unsigned long pausedUntil_ = 0;
 
+  // -2 = nothing rendered yet, -1 = status screen was last shown, >=0 = a
+  // real page index. Used purely to detect "did the on-screen content
+  // change" so loop() can skip redundant redraws.
+  int lastRenderedIndex_ = -2;
+  unsigned long lastRenderMs_ = 0;
+
   int findNextWithData(int fromExclusive) const;
+  int findPrevWithData(int fromExclusive) const;
   bool anyPageHasData() const;
   void advance(unsigned long now);
+  void recede(unsigned long now);
   void renderStatusScreen(TFT_eSPI &tft);
 };

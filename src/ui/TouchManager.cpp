@@ -3,23 +3,27 @@
 #include <Wire.h>
 
 #include "config/pins.h"
+#include "config/settings.h"
 
 void TouchManager::begin() {
+  // FT6336U wants a reset pulse before it'll respond on I2C.
+  pinMode(pins::TOUCH_PIN_RST, OUTPUT);
+  digitalWrite(pins::TOUCH_PIN_RST, LOW);
+  delay(10);
+  digitalWrite(pins::TOUCH_PIN_RST, HIGH);
+  delay(50);
+
   Wire.begin(pins::TOUCH_PIN_SDA, pins::TOUCH_PIN_SCL);
   Wire.beginTransmission(pins::TOUCH_I2C_ADDR);
   available_ = (Wire.endTransmission() == 0);
   if (!available_) {
-    Serial.println("TouchManager: no device acked at the configured I2C address — "
-                    "touch disabled. Pins/address in config/pins.h are unverified guesses; "
-                    "auto-rotation is unaffected.");
+    Serial.println("TouchManager: no ack from FT6336U at configured pins/address — "
+                    "touch disabled, auto-rotation is unaffected.");
   }
 }
 
-bool TouchManager::wasTapped() {
-  if (!available_) return false;
-
-  // CST8xx-family register layout: 0x02 holds the current touch point
-  // count (0 = released, 1 = pressed for a single-touch panel).
+bool TouchManager::readTouch(int &x, bool &pressed) {
+  // TD_STATUS (0x02): number of touch points currently down.
   Wire.beginTransmission(pins::TOUCH_I2C_ADDR);
   Wire.write((uint8_t)0x02);
   if (Wire.endTransmission(false) != 0) {
@@ -28,8 +32,50 @@ bool TouchManager::wasTapped() {
   }
   if (Wire.requestFrom((int)pins::TOUCH_I2C_ADDR, 1) != 1) return false;
 
-  bool pressed = Wire.read() > 0;
-  bool tapped = pressed && !lastPressed_;
-  lastPressed_ = pressed;
-  return tapped;
+  uint8_t touchCount = Wire.read();
+  pressed = touchCount > 0;
+  if (!pressed) return true;
+
+  // TOUCH1_XH/XL (0x03/0x04): 12-bit X coordinate, top 4 bits of XH are
+  // event flags and must be masked off.
+  Wire.beginTransmission(pins::TOUCH_I2C_ADDR);
+  Wire.write((uint8_t)0x03);
+  if (Wire.endTransmission(false) != 0) return false;
+  if (Wire.requestFrom((int)pins::TOUCH_I2C_ADDR, 2) != 2) return false;
+
+  uint8_t xh = Wire.read();
+  uint8_t xl = Wire.read();
+  x = ((xh & 0x0F) << 8) | xl;
+  return true;
+}
+
+TouchManager::Gesture TouchManager::poll() {
+  if (!available_) return Gesture::NONE;
+
+  int x = 0;
+  bool pressed = false;
+  if (!readTouch(x, pressed)) return Gesture::NONE;
+
+  if (pressed && !wasPressed_) {
+    startX_ = x;
+    lastX_ = x;
+    wasPressed_ = true;
+    return Gesture::NONE;
+  }
+
+  if (pressed && wasPressed_) {
+    lastX_ = x;
+    return Gesture::NONE;
+  }
+
+  if (!pressed && wasPressed_) {
+    wasPressed_ = false;
+    int delta = lastX_ - startX_;
+    if (abs(delta) < settings::SWIPE_THRESHOLD_PX) return Gesture::TAP;
+    // If left/right come out reversed on the real hardware, the touch
+    // panel's X axis runs opposite to the display's — just flip this.
+    return delta < 0 ? Gesture::SWIPE_LEFT : Gesture::SWIPE_RIGHT;
+  }
+
+  return Gesture::NONE;
 }

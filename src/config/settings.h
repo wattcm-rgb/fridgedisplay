@@ -14,6 +14,15 @@ constexpr int SCREEN_ROTATION = 0;  // portrait; TFT_eSPI rotation value
 // --- Page rotation ------------------------------------------------------
 constexpr unsigned long ROTATION_INTERVAL_MS = 15UL * 1000;
 constexpr unsigned long TOUCH_PAUSE_MS = 60UL * 1000;
+// Ceiling on how often PageManager redraws an otherwise-unchanged screen —
+// real content changes (new fetch, page switch) redraw immediately
+// regardless. This just bounds how stale the stale-dot/clock can visibly
+// get on a static page, without repainting every loop() call.
+constexpr unsigned long PAGE_REFRESH_MS = 5UL * 1000;
+
+// Minimum horizontal drag, in raw touch-panel units, to count as a swipe
+// rather than a tap.
+constexpr int SWIPE_THRESHOLD_PX = 30;
 
 // --- Backlight ------------------------------------------------------------
 // PWM 0-255. Dimming doubles as a liveness signal (see spec) — if it never

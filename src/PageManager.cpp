@@ -16,6 +16,14 @@ int PageManager::findNextWithData(int fromExclusive) const {
   return -1;
 }
 
+int PageManager::findPrevWithData(int fromExclusive) const {
+  for (size_t step = 1; step <= count_; step++) {
+    int idx = ((fromExclusive - (int)step) % (int)count_ + (int)count_) % (int)count_;
+    if (pages_[idx]->hasData()) return idx;
+  }
+  return -1;
+}
+
 bool PageManager::anyPageHasData() const {
   for (size_t i = 0; i < count_; i++) {
     if (pages_[i]->hasData()) return true;
@@ -29,21 +37,34 @@ void PageManager::advance(unsigned long now) {
   lastRotate_ = now;
 }
 
-void PageManager::handleTouch() {
+void PageManager::recede(unsigned long now) {
+  int prev = findPrevWithData(currentIndex_);
+  if (prev >= 0) currentIndex_ = prev;
+  lastRotate_ = now;
+}
+
+void PageManager::handleSwipe(int direction) {
   unsigned long now = millis();
-  advance(now);
+  if (direction < 0) {
+    recede(now);
+  } else {
+    advance(now);
+  }
   pausedUntil_ = now + settings::TOUCH_PAUSE_MS;
 }
 
 void PageManager::loop(TFT_eSPI &tft) {
   unsigned long now = millis();
 
-  // Every page gets a tick so its own fetch schedule keeps running
-  // regardless of what's currently shown. isActiveOrNext tells pages that
-  // only want to fetch while visible (flights) whether now qualifies.
-  int nextIdx = findNextWithData(currentIndex_);
+  // Fetch-visibility uses the plain structural next slot, NOT "next page
+  // that already has data" — a page with no data yet would never qualify
+  // as "next" under that definition, so it could never fetch and would be
+  // permanently stuck with no data. Structural adjacency avoids that
+  // deadlock; findNextWithData (skip-empty-pages) is only for actual
+  // rotation, in advance()/recede() below.
+  int structuralNext = (currentIndex_ + 1) % (int)count_;
   for (size_t i = 0; i < count_; i++) {
-    bool visible = (int)i == currentIndex_ || (int)i == nextIdx;
+    bool visible = (int)i == currentIndex_ || (int)i == structuralNext;
     pages_[i]->tick(visible);
   }
 
@@ -53,7 +74,13 @@ void PageManager::loop(TFT_eSPI &tft) {
   }
 
   if (!anyPageHasData()) {
-    renderStatusScreen(tft);
+    bool changed = lastRenderedIndex_ != -1;
+    bool periodic = now - lastRenderMs_ >= settings::PAGE_REFRESH_MS;
+    if (changed || periodic) {
+      renderStatusScreen(tft);
+      lastRenderedIndex_ = -1;
+      lastRenderMs_ = now;
+    }
     return;
   }
 
@@ -63,7 +90,19 @@ void PageManager::loop(TFT_eSPI &tft) {
     advance(now);
   }
 
-  pages_[currentIndex_]->render(tft);
+  // Only actually redraw when the page changed, its data changed, or a
+  // slow periodic refresh is due (keeps the stale-dot/clock-driven bits
+  // from going stale forever on an otherwise-static screen). Redrawing
+  // every loop() call — many hundreds of times a second — is what caused
+  // the visible flicker.
+  bool pageChanged = currentIndex_ != lastRenderedIndex_;
+  bool dataChanged = pages_[currentIndex_]->consumeDirty();
+  bool periodicRefresh = now - lastRenderMs_ >= settings::PAGE_REFRESH_MS;
+  if (pageChanged || dataChanged || periodicRefresh) {
+    pages_[currentIndex_]->render(tft);
+    lastRenderedIndex_ = currentIndex_;
+    lastRenderMs_ = now;
+  }
 }
 
 void PageManager::renderStatusScreen(TFT_eSPI &tft) {

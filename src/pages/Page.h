@@ -29,4 +29,10 @@ class Page {
   // True once the last known-good data is older than
   // settings::STALE_MULTIPLIER x this source's refresh interval.
   virtual bool isStale() const = 0;
+
+  // Returns true exactly once after this page's underlying data changes
+  // (a fetch completed, cache loaded), then clears back to false — PageManager
+  // uses this to know when a redraw is actually needed, so a static page
+  // doesn't get repainted (and flicker) every loop() call.
+  virtual bool consumeDirty() = 0;
 };

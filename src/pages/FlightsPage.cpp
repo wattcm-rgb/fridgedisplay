@@ -125,6 +125,7 @@ void FlightsPage::doFetch() {
   scheduler_.noteSuccess(millis());
   resilience::recordSuccess();
   hasData_ = true;
+  dirty_ = true;
   lastCheckAtMs_ = millis();
 
   if (!state.valid) {
@@ -181,6 +182,7 @@ void FlightsPage::loadFromCache() {
   if (!http_json::loadCached(settings::FLIGHTS_CACHE_KEY, doc)) return;
 
   hasData_ = true;
+  dirty_ = true;
   emptySky_ = doc["emptySky"] | true;
 
   if (!emptySky_) {

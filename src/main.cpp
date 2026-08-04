@@ -67,8 +67,18 @@ void loop() {
 
   wifiManager.loop();
 
-  if (touchManager.wasTapped()) {
-    pageManager.handleTouch();
+  switch (touchManager.poll()) {
+    case TouchManager::Gesture::SWIPE_LEFT:
+      pageManager.handleSwipe(+1);  // swipe left -> advance to next page
+      break;
+    case TouchManager::Gesture::SWIPE_RIGHT:
+      pageManager.handleSwipe(-1);  // swipe right -> back to previous page
+      break;
+    case TouchManager::Gesture::TAP:
+      pageManager.handleSwipe(+1);  // plain tap behaves like the old tap-to-advance
+      break;
+    case TouchManager::Gesture::NONE:
+      break;
   }
 
   unsigned long now = millis();
