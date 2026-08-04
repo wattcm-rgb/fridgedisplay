@@ -4,12 +4,12 @@
 
 #include "Page.h"
 #include "net/AdsbdbClient.h"
+#include "net/AirplanesLiveClient.h"
 #include "net/FetchScheduler.h"
-#include "net/OpenSkyClient.h"
 
 class FlightsPage : public Page {
  public:
-  FlightsPage(const char *relayBaseUrl, const char *relayKey);
+  FlightsPage();
 
   const char *name() const override { return "Flights"; }
   void tick(bool isActiveOrNext) override;
@@ -24,7 +24,7 @@ class FlightsPage : public Page {
 
  private:
   FetchScheduler scheduler_;
-  OpenSkyClient openSky_;
+  AirplanesLiveClient aircraftClient_;
   AdsbdbClient adsbdb_;
 
   bool hasData_ = false;

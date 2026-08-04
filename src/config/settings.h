@@ -74,21 +74,22 @@ constexpr const char *BINS_CACHE_KEY = "bins";
 // Home location (Lenzie, central Scotland).
 constexpr double HOME_LAT = 55.924806452113664;
 constexpr double HOME_LON = -4.171899231778254;
-// Bounding box margin in degrees. Keep small: OpenSky's credit cost scales
-// with box area. ~0.15 deg is roughly a 15-20km box at this latitude.
-constexpr double BOX_MARGIN_DEG = 0.15;
-constexpr double BOX_LAMIN = HOME_LAT - BOX_MARGIN_DEG;
-constexpr double BOX_LAMAX = HOME_LAT + BOX_MARGIN_DEG;
-constexpr double BOX_LOMIN = HOME_LON - BOX_MARGIN_DEG;
-constexpr double BOX_LOMAX = HOME_LON + BOX_MARGIN_DEG;
 
 constexpr unsigned long FLIGHTS_FETCH_INTERVAL_MS = 45UL * 1000;
 constexpr const char *FLIGHTS_CACHE_KEY = "flights";
 
-// No OpenSky URL constants here — the device talks to the Cloudflare Worker
-// relay instead (OPENSKY_RELAY_BASE_URL/KEY in secrets.h), which holds the
-// actual OpenSky URLs and OAuth credentials server-side. See
-// cloudflare-relay/README.md for why.
+// api.airplanes.live — community-run, no API key, explicitly permits
+// personal/non-commercial use (unlike OpenSky's REST API, which turned out
+// to require a written agreement for any "operational" — i.e. continuous,
+// automated — use, even non-commercial). Root URL for the point+radius
+// query; AirplanesLiveClient appends /{lat}/{lon}/{radius}.
+constexpr const char *AIRCRAFT_API_BASE_URL = "https://api.airplanes.live/v2/point";
+// Nautical miles. Keep small — this is "what's overhead", not "what's
+// nearby in general". Rate limit is 1 req/s, generous next to our 45s
+// polling interval, so there's no credit-cost pressure to keep this tiny
+// the way there was with OpenSky.
+constexpr double AIRCRAFT_RADIUS_NM = 15.0;
+
 constexpr const char *ADSBDB_CALLSIGN_URL = "https://api.adsbdb.com/v0/callsign/";
 constexpr const char *ADSBDB_AIRCRAFT_URL = "https://api.adsbdb.com/v0/aircraft/";
 

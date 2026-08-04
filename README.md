@@ -8,22 +8,17 @@ built yet.
 
 1. Install [PlatformIO](https://platformio.org/) (CLI or the VS Code
    extension).
-2. **Deploy the OpenSky relay first** — see `cloudflare-relay/README.md`.
-   The device can't talk to OpenSky directly (see "OpenSky relay" below for
-   why); flights won't work without this deployed.
-3. Copy the secrets template and fill in real values:
+2. Copy the secrets template and fill in real values:
    ```
    cp src/config/secrets.h.example src/config/secrets.h
    ```
-   Edit `src/config/secrets.h`:
-   - `WIFI_SSID` / `WIFI_PASSWORD` — your network
-   - `OPENSKY_RELAY_BASE_URL` / `OPENSKY_RELAY_KEY` — from deploying the
-     relay in step 2
+   Edit `src/config/secrets.h` — just `WIFI_SSID`/`WIFI_PASSWORD`. Neither
+   bins nor flights needs an API key (see "Flights data" below).
 
    `src/config/secrets.h` is gitignored — it will never be committed.
-4. `platformio.ini` is already set for `upload_port`/`monitor_port` `COM9`.
+3. `platformio.ini` is already set for `upload_port`/`monitor_port` `COM9`.
    Change that if your board enumerates on a different port.
-5. Build and flash:
+4. Build and flash:
    ```
    pio run --target upload
    pio device monitor
@@ -47,20 +42,37 @@ Unconfirmed and unused by this build: **SD, RGB LED** pins in
 `src/config/pins.h` — still marked as guesses, listed only so nothing
 downstream has to invent a number if they get wired up later.
 
-## OpenSky relay
+## Flights data
 
-Flights doesn't call OpenSky directly. The ESP32's TLS client gets its
-connection killed immediately after a successful handshake when talking to
-`opensky-network.org` — 100% reproducible, including after an immediate
-retry with a fresh connection — while `auth.opensky-network.org` (a
-different host) never once failed. That's the signature of CDN/WAF
-bot-protection rejecting an embedded TLS client's fingerprint post-handshake,
-not something fixable with more firmware-side retries.
+Flights uses **api.airplanes.live**, not OpenSky. Two reasons OpenSky's
+REST API was dropped, in order:
 
-`cloudflare-relay/` is a small Cloudflare Worker that does the real OpenSky
-fetch server-side (holding the OAuth client credentials itself) and hands
-back the JSON verbatim; the device just talks to this Worker instead. See
-`cloudflare-relay/README.md` to deploy it.
+1. The ESP32's TLS client got its connection killed immediately after a
+   successful handshake when talking to `opensky-network.org` directly —
+   100% reproducible, including after an immediate retry with a fresh
+   connection, while `auth.opensky-network.org` (a different host) never
+   once failed. A Cloudflare Worker relay was built to route around this
+   (do the fetch from Cloudflare's network instead), but that hit the
+   *same* wall from a different angle — the Worker's own calls to
+   `auth.opensky-network.org` failed identically, strongly suggesting
+   OpenSky blocks Cloudflare's IP ranges too.
+2. More fundamentally: OpenSky's Terms of Use require a **prior written
+   agreement** for any "operational" REST API use — defined as
+   "integration into a live product, service, or automated system (even
+   if only internal)" — even for non-profit/personal use. A fridge display
+   polling every 45 seconds, 24/7, is exactly that. Continuing to find ways
+   to route around a connection block would have meant circumventing an
+   access restriction OpenSky explicitly documents, license terms aside —
+   not something worth doing for a hobby project when a better-fitting
+   alternative exists.
+
+`api.airplanes.live` (community-run, built on the dump1090/readsb
+ecosystem) needs **no API key**, explicitly permits personal/non-commercial
+use, and rate-limits at 1 req/s — generous next to the 45s polling interval
+here. `AirplanesLiveClient` calls its `/v2/point/{lat}/{lon}/{radius}`
+endpoint directly, no relay needed. Note its units differ from OpenSky's SI
+(feet, knots, feet/minute) — converted to SI immediately on parse so
+`AircraftState` and `FlightsPage` stay unit-agnostic.
 
 ## Bins data
 
@@ -137,13 +149,10 @@ or otherwise — see that README for the exact steps.
   `secrets.h`, and that it's 2.4GHz (the ESP32-S3 doesn't do 5GHz). The
   status screen (shown when no page has data yet) prints connection state.
 - **Flights stuck failing** — check the serial monitor for a
-  `[resilience] ... relay ...` line. `rejected` (not `unreachable`) with a
-  401 from the relay means `OPENSKY_RELAY_KEY` in `secrets.h` doesn't match
-  what you set with `wrangler secret put RELAY_KEY` on the Worker. A 502
-  from the relay means the Worker's own `OPENSKY_CLIENT_ID`/
-  `OPENSKY_CLIENT_SECRET` secrets are wrong — check those OpenSky
-  credentials (Account -> API Client on opensky-network.org), not the relay
-  key.
+  `[resilience] ... airplanes.live ...` line with the actual HTTP
+  status/error. `api.airplanes.live` needs no auth, so a persistent
+  failure here is a real connectivity or upstream-availability issue, not
+  a credentials problem.
 - **Blank/stuck page** — a page with no valid data is skipped in rotation,
   not shown blank; if you're seeing genuinely nothing, check the status
   screen's "Last error" line. A small amber dot in the top-right corner of
