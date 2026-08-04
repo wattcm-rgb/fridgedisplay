@@ -26,75 +26,43 @@ double greatCircleKm(double lat1, double lon1, double lat2, double lon2) {
   return R * c;
 }
 
-// A single attempt: connect, GET, parse. Returns the HTTP status (or a
-// negative HTTPClient error code) and, on 200, deserializes into doc.
-int getStatesAttempt(const String &url, const String &bearerToken, JsonDocument &doc) {
-  WiFiClientSecure client;
-  client.setInsecure();
-  HTTPClient http;
-  http.setConnectTimeout(settings::HTTP_TIMEOUT_MS);
-  http.setTimeout(settings::HTTP_TIMEOUT_MS);
-  if (!http.begin(client, url)) return -1;
-  http.addHeader("Authorization", "Bearer " + bearerToken);
-
-  int status = http.GET();
-  if (status == 200) {
-    DeserializationError err = deserializeJson(doc, http.getStream());
-    http.end();
-    return err ? -2 : 200;
-  }
-  http.end();
-  return status;
-}
-
-// opensky-network.org's main domain has intermittently failed at the "send
-// header" stage right after a successful connect — a known flaky pattern
-// with ESP32's TLS stack against some CDN-fronted hosts, not something a
-// single dropped connection should be treated as a hard failure for. One
-// immediate retry with a fresh connection clears it in most cases; if it
-// still fails, that's a genuine failure and gets reported as such.
-int getStatesOnce(const String &url, const String &bearerToken, JsonDocument &doc) {
-  if (WiFi.status() != WL_CONNECTED) return -1;
-  int status = getStatesAttempt(url, bearerToken, doc);
-  if (status <= 0) status = getStatesAttempt(url, bearerToken, doc);
-  return status;
-}
-
 }  // namespace
 
-OpenSkyClient::OpenSkyClient(const char *clientId, const char *clientSecret)
-    : clientId_(clientId), clientSecret_(clientSecret) {}
+OpenSkyClient::OpenSkyClient(const char *relayBaseUrl, const char *relayKey)
+    : relayBaseUrl_(relayBaseUrl), relayKey_(relayKey) {}
 
-bool OpenSkyClient::requestToken() {
+bool OpenSkyClient::fetchClosest(AircraftState &out) {
+  out = AircraftState();
+
   if (WiFi.status() != WL_CONNECTED) {
     lastFailureWasNetworkLevel_ = true;
-    lastFailureDetail_ = "token: WiFi not connected";
+    lastFailureDetail_ = "relay: WiFi not connected";
     return false;
   }
+
+  String url = relayBaseUrl_ + "/states?lamin=" + String(settings::BOX_LAMIN, 6) +
+               "&lomin=" + String(settings::BOX_LOMIN, 6) +
+               "&lamax=" + String(settings::BOX_LAMAX, 6) +
+               "&lomax=" + String(settings::BOX_LOMAX, 6);
 
   WiFiClientSecure client;
   client.setInsecure();
   HTTPClient http;
   http.setConnectTimeout(settings::HTTP_TIMEOUT_MS);
   http.setTimeout(settings::HTTP_TIMEOUT_MS);
-  if (!http.begin(client, settings::OPENSKY_TOKEN_URL)) {
+  if (!http.begin(client, url)) {
     lastFailureWasNetworkLevel_ = true;
-    lastFailureDetail_ = "token: http.begin() failed";
+    lastFailureDetail_ = "relay: http.begin() failed";
     return false;
   }
-  http.addHeader("Content-Type", "application/x-www-form-urlencoded");
+  http.addHeader("X-Relay-Key", relayKey_);
 
-  String body = "grant_type=client_credentials&client_id=" + clientId_ +
-                "&client_secret=" + clientSecret_;
-  int status = http.POST(body);
+  int status = http.GET();
   if (status != 200) {
     http.end();
-    // status <= 0 means we never got a response at all (connect/DNS/TLS
-    // failure). A positive status means the auth server responded and
-    // rejected us — almost always a wrong client_id/client_secret.
     lastFailureWasNetworkLevel_ = (status <= 0);
-    lastFailureDetail_ = "token: POST status " + String(status) +
-                         (status <= 0 ? " (" + HTTPClient::errorToString(status) + ")" : "");
+    lastFailureDetail_ =
+        "relay: GET status " + String(status) + (status <= 0 ? " (" + HTTPClient::errorToString(status) + ")" : "");
     return false;
   }
 
@@ -102,56 +70,9 @@ bool OpenSkyClient::requestToken() {
   DeserializationError err = deserializeJson(doc, http.getStream());
   http.end();
   if (err) {
-    lastFailureWasNetworkLevel_ = false;  // got a response, just couldn't parse it
-    lastFailureDetail_ = String("token: JSON parse error: ") + err.c_str();
+    lastFailureWasNetworkLevel_ = false;
+    lastFailureDetail_ = String("relay: JSON parse error: ") + err.c_str();
     return false;
-  }
-
-  const char *tok = doc["access_token"];
-  long expiresIn = doc["expires_in"] | 1800L;
-  if (!tok) {
-    lastFailureWasNetworkLevel_ = false;  // valid JSON, just not shaped as expected
-    lastFailureDetail_ = "token: response had no access_token field";
-    return false;
-  }
-
-  token_ = tok;
-  // Refresh a little early rather than racing the actual expiry.
-  long refreshInSeconds = expiresIn > 60 ? expiresIn - 60 : expiresIn;
-  tokenExpiresAt_ = millis() + (unsigned long)refreshInSeconds * 1000UL;
-  return true;
-}
-
-bool OpenSkyClient::ensureToken() {
-  if (token_.length() > 0 && millis() < tokenExpiresAt_) return true;
-  return requestToken();
-}
-
-bool OpenSkyClient::fetchClosest(AircraftState &out) {
-  out = AircraftState();
-  if (!ensureToken()) return false;
-
-  String url = String(settings::OPENSKY_STATES_URL) + "?lamin=" + String(settings::BOX_LAMIN, 6) +
-               "&lomin=" + String(settings::BOX_LOMIN, 6) +
-               "&lamax=" + String(settings::BOX_LAMAX, 6) +
-               "&lomax=" + String(settings::BOX_LOMAX, 6);
-
-  JsonDocument doc;
-  int status = getStatesOnce(url, token_, doc);
-
-  if (status == 401) {
-    // Token expired/rejected early — force a refresh and retry once.
-    token_ = "";
-    if (!ensureToken()) return false;
-    status = getStatesOnce(url, token_, doc);
-  }
-
-  if (status != 200) {
-    lastFailureWasNetworkLevel_ = (status <= 0);  // includes 429 — a reachable-but-rejected response
-    lastFailureDetail_ = "states: GET status " + String(status) +
-                         (status <= 0 ? " (" + HTTPClient::errorToString(status) + ")" : "") +
-                         ", free heap " + String(ESP.getFreeHeap());
-    return false;  // generic backoff (FetchScheduler) handles retry pacing either way
   }
 
   JsonVariant states = doc["states"];

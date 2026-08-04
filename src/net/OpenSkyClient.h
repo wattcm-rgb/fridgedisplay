@@ -1,6 +1,9 @@
-// OpenSky states/all client: OAuth2 client-credentials token management
-// (cached, refreshed on expiry or 401) plus picking the aircraft closest to
-// home from the bounding-box response.
+// Fetches the closest-to-home aircraft via the Cloudflare Worker relay
+// (see cloudflare-relay/README.md for why a relay exists at all — direct
+// HTTPS to opensky-network.org gets killed by something at the network
+// edge specifically for this device's TLS client). The relay handles
+// OpenSky's OAuth entirely server-side, so this class is now just a plain
+// authenticated GET against the relay's /states endpoint.
 #pragma once
 
 #include <Arduino.h>
@@ -26,34 +29,20 @@ struct AircraftState {
 
 class OpenSkyClient {
  public:
-  OpenSkyClient(const char *clientId, const char *clientSecret);
+  OpenSkyClient(const char *relayBaseUrl, const char *relayKey);
 
   // Fetches states in the configured bounding box and picks the closest
   // aircraft to home by great-circle distance. Returns true on a successful
   // call even if nothing is airborne (out.valid == false — a clear sky).
-  // Returns false only on auth/network/parse failure.
+  // Returns false only on relay/network/parse failure.
   bool fetchClosest(AircraftState &out);
 
-  // Valid after fetchClosest() returns false. True if the failure means we
-  // never got a response at all (no WiFi, connect/DNS failure) — false if
-  // we reached the server and it gave a definitive rejection (bad
-  // credentials, 429, malformed body). Callers use this to decide whether
-  // the failure should count toward a device-wide reboot: only the former
-  // plausibly gets fixed by one.
   bool lastFailureWasNetworkLevel() const { return lastFailureWasNetworkLevel_; }
-
-  // Human-readable detail on the last failure — which call failed and with
-  // what status — for logging. Valid after fetchClosest() returns false.
   String lastFailureDetail() const { return lastFailureDetail_; }
 
  private:
-  String clientId_;
-  String clientSecret_;
-  String token_;
-  unsigned long tokenExpiresAt_ = 0;  // millis()
+  String relayBaseUrl_;
+  String relayKey_;
   bool lastFailureWasNetworkLevel_ = true;
   String lastFailureDetail_;
-
-  bool ensureToken();
-  bool requestToken();
 };

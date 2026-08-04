@@ -77,9 +77,10 @@ constexpr double BOX_LOMAX = HOME_LON + BOX_MARGIN_DEG;
 constexpr unsigned long FLIGHTS_FETCH_INTERVAL_MS = 45UL * 1000;
 constexpr const char *FLIGHTS_CACHE_KEY = "flights";
 
-constexpr const char *OPENSKY_TOKEN_URL =
-    "https://auth.opensky-network.org/auth/realms/opensky-network/protocol/openid-connect/token";
-constexpr const char *OPENSKY_STATES_URL = "https://opensky-network.org/api/states/all";
+// No OpenSky URL constants here — the device talks to the Cloudflare Worker
+// relay instead (OPENSKY_RELAY_BASE_URL/KEY in secrets.h), which holds the
+// actual OpenSky URLs and OAuth credentials server-side. See
+// cloudflare-relay/README.md for why.
 constexpr const char *ADSBDB_CALLSIGN_URL = "https://api.adsbdb.com/v0/callsign/";
 constexpr const char *ADSBDB_AIRCRAFT_URL = "https://api.adsbdb.com/v0/aircraft/";
 

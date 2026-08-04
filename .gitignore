@@ -3,5 +3,10 @@
 !.vscode/extensions.json
 .DS_Store
 
+# Cloudflare Worker relay (cloudflare-relay/) — Node tooling, not firmware
+cloudflare-relay/node_modules/
+cloudflare-relay/.wrangler/
+cloudflare-relay/.dev.vars
+
 # Real secrets — never commit. Copy secrets.h.example to secrets.h and fill it in.
 src/config/secrets.h

@@ -1,0 +1,7 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "fridgedisplay-opensky-relay",
+  "main": "src/index.ts",
+  "compatibility_date": "2026-08-04",
+  "observability": { "enabled": true }
+}

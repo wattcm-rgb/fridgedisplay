@@ -91,8 +91,8 @@ String lastCheckClock() {
 
 }  // namespace
 
-FlightsPage::FlightsPage(const char *openSkyClientId, const char *openSkyClientSecret)
-    : scheduler_(settings::FLIGHTS_FETCH_INTERVAL_MS), openSky_(openSkyClientId, openSkyClientSecret) {}
+FlightsPage::FlightsPage(const char *relayBaseUrl, const char *relayKey)
+    : scheduler_(settings::FLIGHTS_FETCH_INTERVAL_MS), openSky_(relayBaseUrl, relayKey) {}
 
 void FlightsPage::tick(bool isActiveOrNext) {
   unsigned long now = millis();
@@ -118,13 +118,13 @@ void FlightsPage::doFetch() {
   AircraftState state;
   if (!openSky_.fetchClosest(state)) {
     scheduler_.noteFailure();
-    // Only count toward the device-wide reboot threshold if OpenSky was
-    // genuinely unreachable — a rejection (e.g. bad client_id/secret) is
-    // never fixed by rebooting, and shouldn't take bins down with it.
+    // Only count toward the device-wide reboot threshold if the relay was
+    // genuinely unreachable — a rejection (e.g. wrong RELAY_KEY) is never
+    // fixed by rebooting, and shouldn't take bins down with it.
     if (openSky_.lastFailureWasNetworkLevel()) {
-      resilience::recordFailure("flights", "OpenSky unreachable — " + openSky_.lastFailureDetail());
+      resilience::recordFailure("flights", "relay unreachable — " + openSky_.lastFailureDetail());
     } else {
-      resilience::recordRejection("flights", "OpenSky rejected — " + openSky_.lastFailureDetail());
+      resilience::recordRejection("flights", "relay rejected — " + openSky_.lastFailureDetail());
     }
     return;
   }

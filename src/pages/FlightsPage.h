@@ -9,7 +9,7 @@
 
 class FlightsPage : public Page {
  public:
-  FlightsPage(const char *openSkyClientId, const char *openSkyClientSecret);
+  FlightsPage(const char *relayBaseUrl, const char *relayKey);
 
   const char *name() const override { return "Flights"; }
   void tick(bool isActiveOrNext) override;

@@ -23,7 +23,7 @@ WifiManager wifiManager;
 TouchManager touchManager;
 
 BinsPage binsPage;
-FlightsPage flightsPage(OPENSKY_CLIENT_ID, OPENSKY_CLIENT_SECRET);
+FlightsPage flightsPage(OPENSKY_RELAY_BASE_URL, OPENSKY_RELAY_KEY);
 Page *pageList[] = {&binsPage, &flightsPage};
 
 PageManager pageManager(pageList, sizeof(pageList) / sizeof(pageList[0]), wifiManager);
