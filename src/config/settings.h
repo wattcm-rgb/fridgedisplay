@@ -35,16 +35,27 @@ constexpr int SWIPE_THRESHOLD_PX = 30;
 constexpr unsigned long TOUCH_POLL_INTERVAL_MS = 20;
 constexpr int TOUCH_DEBOUNCE_SAMPLES = 2;
 
-// --- Backlight ------------------------------------------------------------
-// PWM 0-255. Dimming doubles as a liveness signal (see spec) — if it never
-// dims, the clock or the backlight loop has stopped running.
+// --- Backlight / standby ---------------------------------------------------
+// PWM 0-255. Single "on" brightness now — the old separate dim tier (23:00-
+// 06:00 at ~15%) is superseded by the screen-off window below, which is
+// wider (21:00-07:00) and covers it entirely; there's no time of day left
+// where "dim but not off" would ever apply.
 constexpr int BACKLIGHT_FULL = 255;
-constexpr int BACKLIGHT_DIM = 38;  // ~15%
-constexpr int BACKLIGHT_FULL_START_HOUR = 6;   // 06:00 local
-constexpr int BACKLIGHT_DIM_START_HOUR = 23;   // 23:00 local
 constexpr int BACKLIGHT_PWM_FREQ_HZ = 5000;
 constexpr int BACKLIGHT_PWM_RESOLUTION_BITS = 8;
 constexpr int BACKLIGHT_PWM_CHANNEL = 0;
+
+// Screen goes fully off (backlight 0) every night in this window — wraps
+// midnight since START > END. A screen that never goes off/on on schedule
+// is as clear a "something's stuck" signal as the old dimming was.
+constexpr int SCREEN_OFF_START_HOUR = 21;  // 21:00 local
+constexpr int SCREEN_OFF_END_HOUR = 7;     // 07:00 local
+
+// Also goes off after this long with no touch interaction, regardless of
+// time of day. A tap while off wakes the screen but is consumed by the
+// wake itself — you can't see what you're navigating to on a dark screen,
+// so the first tap just turns the light on; the next one actually navigates.
+constexpr unsigned long IDLE_TIMEOUT_MS = 60UL * 60 * 1000;
 
 // --- Clock / NTP ------------------------------------------------------
 // POSIX TZ string: Europe/London with automatic BST handling.

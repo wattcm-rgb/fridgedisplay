@@ -29,18 +29,29 @@ Page *pageList[] = {&binsPage, &flightsPage};
 PageManager pageManager(pageList, sizeof(pageList) / sizeof(pageList[0]), wifiManager);
 
 unsigned long lastBacklightUpdateMs = 0;
+unsigned long lastInteractionMs = 0;
+bool backlightOn = true;
+
+bool inScreenOffWindow(const struct tm &t) {
+  int h = t.tm_hour;
+  // Wraps midnight: START (21) > END (7), so "off" is h >= 21 OR h < 7.
+  if (settings::SCREEN_OFF_START_HOUR > settings::SCREEN_OFF_END_HOUR) {
+    return h >= settings::SCREEN_OFF_START_HOUR || h < settings::SCREEN_OFF_END_HOUR;
+  }
+  return h >= settings::SCREEN_OFF_START_HOUR && h < settings::SCREEN_OFF_END_HOUR;
+}
 
 void applyBacklight() {
+  bool idleTooLong = millis() - lastInteractionMs > settings::IDLE_TIMEOUT_MS;
+
+  // If the clock hasn't synced yet, don't guess it's night — better to
+  // stay lit than accidentally sit dark before NTP has had a chance to
+  // respond.
   struct tm t;
-  // Default to dim if the clock hasn't synced yet — safer than blasting
-  // full brightness at 3am before NTP has had a chance to respond.
-  int duty = settings::BACKLIGHT_DIM;
-  if (getLocalTime(&t, 50)) {
-    bool fullHours = t.tm_hour >= settings::BACKLIGHT_FULL_START_HOUR &&
-                      t.tm_hour < settings::BACKLIGHT_DIM_START_HOUR;
-    duty = fullHours ? settings::BACKLIGHT_FULL : settings::BACKLIGHT_DIM;
-  }
-  ledcWrite(settings::BACKLIGHT_PWM_CHANNEL, duty);
+  bool nightOff = getLocalTime(&t, 50) && inScreenOffWindow(t);
+
+  backlightOn = !(nightOff || idleTooLong);
+  ledcWrite(settings::BACKLIGHT_PWM_CHANNEL, backlightOn ? settings::BACKLIGHT_FULL : 0);
 }
 
 void setup() {
@@ -84,18 +95,31 @@ void loop() {
 
   wifiManager.loop();
 
-  switch (touchManager.poll()) {
-    case TouchManager::Gesture::SWIPE_LEFT:
-      pageManager.handleSwipe(+1);  // swipe left -> advance to next page
-      break;
-    case TouchManager::Gesture::SWIPE_RIGHT:
-      pageManager.handleSwipe(-1);  // swipe right -> back to previous page
-      break;
-    case TouchManager::Gesture::TAP:
-      pageManager.handleSwipe(+1);  // plain tap behaves like the old tap-to-advance
-      break;
-    case TouchManager::Gesture::NONE:
-      break;
+  TouchManager::Gesture gesture = touchManager.poll();
+  if (gesture != TouchManager::Gesture::NONE) {
+    lastInteractionMs = millis();
+    if (!backlightOn) {
+      // Screen was off (idle timeout or night window) — this tap just
+      // wakes it. You can't see what you'd be navigating to on a dark
+      // screen, so don't also treat it as a page-change gesture; the next
+      // tap, once lit, behaves normally.
+      applyBacklight();
+      lastBacklightUpdateMs = lastInteractionMs;
+    } else {
+      switch (gesture) {
+        case TouchManager::Gesture::SWIPE_LEFT:
+          pageManager.handleSwipe(+1);  // swipe left -> advance to next page
+          break;
+        case TouchManager::Gesture::SWIPE_RIGHT:
+          pageManager.handleSwipe(-1);  // swipe right -> back to previous page
+          break;
+        case TouchManager::Gesture::TAP:
+          pageManager.handleSwipe(+1);  // plain tap behaves like the old tap-to-advance
+          break;
+        case TouchManager::Gesture::NONE:
+          break;
+      }
+    }
   }
 
   unsigned long now = millis();
