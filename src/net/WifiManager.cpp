@@ -17,18 +17,30 @@ void WifiManager::loop() {
   lastCheck_ = now;
 
   // WiFi.setAutoReconnect(true) does the actual reconnect work in the
-  // background; there is deliberately nothing else to do here. Re-checking
-  // periodically rather than every loop() keeps this call cheap.
-  if (WiFi.status() == WL_CONNECTED && !timeStarted_) {
-    startTimeSync();
-  }
-}
+  // background; there is deliberately nothing else to do here.
+  if (WiFi.status() != WL_CONNECTED) return;
+  if (timeSynced_) return;
 
-void WifiManager::startTimeSync() {
-  // configTzTime only starts the SNTP client; the sync itself happens in
-  // the background, so this does not block.
-  configTzTime(settings::TZ_EUROPE_LONDON, settings::NTP_SERVER_1, settings::NTP_SERVER_2);
-  timeStarted_ = true;
+  struct tm t;
+  if (getLocalTime(&t, 10)) {
+    timeSynced_ = true;
+    Serial.println("WifiManager: clock synced");
+    return;
+  }
+
+  // configTzTime only starts the SNTP client — the sync itself happens in
+  // the background — so calling it once should be enough in the normal
+  // case. But it used to be called exactly once, ever (latched on a bool
+  // that just meant "we asked", not "it worked"): if that single call
+  // coincided with any transient hiccup (WiFi reporting connected fractionally
+  // before DNS/routing is actually usable, a dropped UDP packet, etc.), the
+  // clock would simply never sync for the rest of that boot, with no retry.
+  // Keep nudging it every 60s until getLocalTime() actually succeeds above.
+  if (now - lastTimeSyncAttemptMs_ > 60000) {
+    lastTimeSyncAttemptMs_ = now;
+    configTzTime(settings::TZ_EUROPE_LONDON, settings::NTP_SERVER_1, settings::NTP_SERVER_2);
+    Serial.println("WifiManager: (re)starting NTP sync");
+  }
 }
 
 bool WifiManager::isConnected() const { return WiFi.status() == WL_CONNECTED; }

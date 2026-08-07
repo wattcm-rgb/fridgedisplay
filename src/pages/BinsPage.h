@@ -45,6 +45,7 @@ class BinsPage : public Page {
   // the clock is known.
   bool clockPending_ = false;
   unsigned long lastReparseAttemptMs_ = 0;
+  unsigned long firstClockPendingMs_ = 0;  // 0 = not currently waiting
   String nextDate_;  // "YYYY-MM-DD" of the next upcoming collection
   std::vector<Entry> nextGroup_;  // all bins sharing nextDate_
 

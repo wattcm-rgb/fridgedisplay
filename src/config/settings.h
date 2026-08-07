@@ -63,6 +63,12 @@ constexpr const char *TZ_EUROPE_LONDON = "GMT0BST,M3.5.0/1,M10.5.0";
 constexpr const char *NTP_SERVER_1 = "pool.ntp.org";
 constexpr const char *NTP_SERVER_2 = "time.google.com";
 
+// How long BinsPage will wait for the clock to sync before falling back to
+// its best guess anyway (see BinsPage::parseInto) — a backstop so a clock
+// that genuinely never syncs (e.g. NTP blocked on this network) can't leave
+// the page stuck on "SYNCING CLOCK..." forever.
+constexpr unsigned long CLOCK_SYNC_FALLBACK_MS = 5UL * 60 * 1000;
+
 // --- WiFi -------------------------------------------------------------
 constexpr unsigned long WIFI_RECONNECT_CHECK_MS = 5UL * 1000;
 

@@ -13,6 +13,6 @@ class WifiManager {
 
  private:
   unsigned long lastCheck_ = 0;
-  bool timeStarted_ = false;
-  void startTimeSync();
+  unsigned long lastTimeSyncAttemptMs_ = 0;
+  bool timeSynced_ = false;
 };

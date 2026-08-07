@@ -24,8 +24,12 @@ void BinsPage::tick(bool /*isActiveOrNext*/) {
   // A parse that couldn't determine "today" is untrustworthy (see
   // clockPending_) — retry from the cached data, no network needed, every
   // few seconds until the clock is known. Far cheaper than waiting for the
-  // next scheduled network fetch, up to 12h away.
-  if (hasData_ && clockPending_ && now - lastReparseAttemptMs_ > 5000) {
+  // next scheduled network fetch, up to 12h away. Keeps retrying even past
+  // the point parseInto() falls back to a best guess (firstClockPendingMs_
+  // stays set until a parse actually sees a known clock), so if NTP syncs
+  // late this still self-corrects instead of being stuck on the guess
+  // until the next fetch.
+  if (hasData_ && firstClockPendingMs_ != 0 && now - lastReparseAttemptMs_ > 5000) {
     lastReparseAttemptMs_ = now;
     loadFromCache();
   }
@@ -81,30 +85,44 @@ void BinsPage::parseInto(JsonDocument &doc) {
 
   String today = todayIso();
   if (today.length() == 0) {
-    // Can't tell past dates from future ones without knowing "today" — the
-    // old behaviour here fell through and picked the earliest date in the
-    // WHOLE file (i.e. the oldest, already-passed collection), then that
-    // wrong result sat uncorrected until the next scheduled fetch, up to
-    // 12h later. Bail out instead; tick() retries this from the cached
-    // data every few seconds until the clock syncs (normally seconds after
-    // WiFi connects), and render() shows a neutral state meanwhile.
-    clockPending_ = true;
-    return;
+    if (firstClockPendingMs_ == 0) firstClockPendingMs_ = millis();
+    bool waitedLongEnough = millis() - firstClockPendingMs_ > settings::CLOCK_SYNC_FALLBACK_MS;
+    if (!waitedLongEnough) {
+      // Can't tell past dates from future ones without knowing "today" —
+      // the old behaviour here fell through and picked the earliest date
+      // in the WHOLE file (i.e. the oldest, already-passed collection),
+      // then that wrong result sat uncorrected until the next scheduled
+      // fetch, up to 12h later. Bail out instead; tick() retries this from
+      // the cached data every few seconds until the clock syncs (normally
+      // seconds after WiFi connects), and render() shows a neutral state
+      // meanwhile.
+      clockPending_ = true;
+      return;
+    }
+    // Waited several minutes and the clock still hasn't synced — it may
+    // never (e.g. NTP genuinely blocked on this network). Fall through to
+    // the pre-fix best-guess behaviour (skip the past-date filter, since
+    // "today" is unknown) rather than staying stuck on "SYNCING CLOCK..."
+    // forever — clockPending_ is cleared below so render() actually shows
+    // it instead of the syncing message.
+  } else {
+    firstClockPendingMs_ = 0;  // clock's known again — reset for next time it's lost
   }
   clockPending_ = false;
 
   JsonObject colours = doc["colours"].as<JsonObject>();
   JsonArray collections = doc["collections"].as<JsonArray>();
 
-  // Pass 1: find the earliest date that isn't in the past. collections is
-  // NOT sorted in the source file — it comes grouped by bin type — but
+  // Pass 1: find the earliest date that isn't in the past (skipped
+  // entirely if "today" is unknown — see the fallback above). collections
+  // is NOT sorted in the source file — it comes grouped by bin type — but
   // fixed-width ISO "YYYY-MM-DD" strings sort correctly with plain string
   // comparison, so no date parsing is needed just to find the minimum.
   String minDate;
   for (JsonObject c : collections) {
     const char *date = c["date"];
     if (!date) continue;
-    if (strcmp(date, today.c_str()) < 0) continue;
+    if (today.length() > 0 && strcmp(date, today.c_str()) < 0) continue;
     if (minDate.length() == 0 || strcmp(date, minDate.c_str()) < 0) minDate = date;
   }
 
