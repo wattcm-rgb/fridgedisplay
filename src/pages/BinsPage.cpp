@@ -215,8 +215,26 @@ void BinsPage::render(TFT_eSPI &tft) {
   // is known, no network needed.
   if (clockPending_) {
     widgets::drawFittedCenteredText(tft, "SYNCING CLOCK...", tft.width() / 2,
-                                     theme::HEADER_HEIGHT + 140, theme::FONT_DAY_WORD_SMALL,
+                                     theme::HEADER_HEIGHT + 130, theme::FONT_DAY_WORD_SMALL,
                                      theme::FONT_DAY_WORD_SMALL, theme::COLOR_TEXT);
+
+    // Diagnostic detail directly on-screen — this state has historically
+    // needed a laptop on the serial monitor to debug, which isn't
+    // practical once the device is somewhere like a fridge. WiFi status
+    // and elapsed wait tell you immediately whether it's a connectivity
+    // problem or genuinely just NTP being slow.
+    String wifiLine = WiFi.status() == WL_CONNECTED ? "WiFi: connected" : "WiFi: NOT connected";
+    unsigned long waitedS = firstClockPendingMs_ ? (millis() - firstClockPendingMs_) / 1000 : 0;
+    String waitLine = "Waited " + String(waitedS) + "s (falls back at 300s)";
+
+    tft.setFreeFont(theme::FONT_DATE);
+    tft.setTextColor(theme::COLOR_TEXT_DIM, theme::COLOR_BG);
+    int w1 = tft.textWidth(wifiLine);
+    tft.setCursor(tft.width() / 2 - w1 / 2, theme::HEADER_HEIGHT + 170);
+    tft.print(wifiLine);
+    int w2 = tft.textWidth(waitLine);
+    tft.setCursor(tft.width() / 2 - w2 / 2, theme::HEADER_HEIGHT + 195);
+    tft.print(waitLine);
     return;
   }
 
