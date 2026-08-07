@@ -31,6 +31,7 @@ PageManager pageManager(pageList, sizeof(pageList) / sizeof(pageList[0]), wifiMa
 unsigned long lastBacklightUpdateMs = 0;
 unsigned long lastInteractionMs = 0;
 bool backlightOn = true;
+bool wasInNightWindow = false;  // edge-detects crossing the 21:00/07:00 boundary
 
 bool inScreenOffWindow(const struct tm &t) {
   int h = t.tm_hour;
@@ -41,16 +42,35 @@ bool inScreenOffWindow(const struct tm &t) {
   return h >= settings::SCREEN_OFF_START_HOUR && h < settings::SCREEN_OFF_END_HOUR;
 }
 
+// Both night-window and daytime-idle "off" ultimately come down to the same
+// question -- has it been more than IDLE_TIMEOUT_MS since the last touch?
+// Night mode doesn't need to be a separate always-off rule on top of that;
+// it just needs to force that clock to read "expired" the moment night
+// begins (so it starts dark and a tap wakes it for up to an hour, repeating
+// as needed), and force it to read "fresh" the moment night ends (so it's
+// reliably on at 07:00 and then follows the same idle pattern as daytime).
+// The previous version treated night as an unconditional override instead,
+// which meant a tap at night would wake the screen only for the ~30s until
+// the next check, not the full hour this is supposed to give you.
 void applyBacklight() {
-  bool idleTooLong = millis() - lastInteractionMs > settings::IDLE_TIMEOUT_MS;
-
+  struct tm t;
+  bool timeKnown = getLocalTime(&t, 50);
   // If the clock hasn't synced yet, don't guess it's night — better to
   // stay lit than accidentally sit dark before NTP has had a chance to
   // respond.
-  struct tm t;
-  bool nightOff = getLocalTime(&t, 50) && inScreenOffWindow(t);
+  bool inNightWindow = timeKnown && inScreenOffWindow(t);
 
-  backlightOn = !(nightOff || idleTooLong);
+  if (inNightWindow && !wasInNightWindow) {
+    Serial.println("standby: entering night window, forcing off");
+    lastInteractionMs = millis() - settings::IDLE_TIMEOUT_MS - 1;  // treat as already idle
+  } else if (!inNightWindow && wasInNightWindow) {
+    Serial.println("standby: leaving night window, forcing on");
+    lastInteractionMs = millis();  // fresh hour, same as a just-happened touch
+  }
+  wasInNightWindow = inNightWindow;
+
+  bool idleTooLong = millis() - lastInteractionMs > settings::IDLE_TIMEOUT_MS;
+  backlightOn = !idleTooLong;
   ledcWrite(settings::BACKLIGHT_PWM_CHANNEL, backlightOn ? settings::BACKLIGHT_FULL : 0);
 }
 

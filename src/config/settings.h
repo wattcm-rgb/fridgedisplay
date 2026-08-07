@@ -98,8 +98,11 @@ constexpr const char *AIRCRAFT_API_BASE_URL = "https://api.airplanes.live/v2/poi
 // Nautical miles. Keep small — this is "what's overhead", not "what's
 // nearby in general". Rate limit is 1 req/s, generous next to our 45s
 // polling interval, so there's no credit-cost pressure to keep this tiny
-// the way there was with OpenSky.
-constexpr double AIRCRAFT_RADIUS_NM = 15.0;
+// the way there was with OpenSky. 15nm was wide enough to pick up
+// high-altitude overflights on entirely unrelated routes (e.g. Aberdeen-
+// Dublin passing nearby at cruise altitude) rather than genuinely local
+// traffic — narrowed down.
+constexpr double AIRCRAFT_RADIUS_NM = 6.0;
 
 constexpr const char *ADSBDB_CALLSIGN_URL = "https://api.adsbdb.com/v0/callsign/";
 constexpr const char *ADSBDB_AIRCRAFT_URL = "https://api.adsbdb.com/v0/aircraft/";

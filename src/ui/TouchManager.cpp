@@ -29,12 +29,19 @@ void TouchManager::begin() {
 
 bool TouchManager::readTouch(int &x, bool &pressed) {
   // TD_STATUS (0x02): number of touch points currently down.
+  //
+  // A failed transaction here just means "no reading this poll" — it does
+  // NOT permanently disable touch. It used to (available_ = false), on the
+  // theory that a device that stops acking is gone for good. In practice
+  // that meant a single transient I2C hiccup — plausible over hours of
+  // uptime on a bus sharing space with an LCD's SPI traffic — killed touch
+  // for the rest of the session with no way to recover short of a reboot,
+  // which would explain taps doing nothing to wake the display overnight.
+  // Retrying every poll is cheap (bounded by the 50ms I2C timeout) even if
+  // the device is genuinely gone.
   Wire.beginTransmission(pins::TOUCH_I2C_ADDR);
   Wire.write((uint8_t)0x02);
-  if (Wire.endTransmission(false) != 0) {
-    available_ = false;  // device stopped acking — disable rather than spam retries
-    return false;
-  }
+  if (Wire.endTransmission(false) != 0) return false;
   if (Wire.requestFrom((int)pins::TOUCH_I2C_ADDR, 1) != 1) return false;
 
   // Strictly 1, not just "> 0" — this is a single-touch controller, so any

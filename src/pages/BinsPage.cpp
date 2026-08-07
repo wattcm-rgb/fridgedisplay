@@ -137,12 +137,11 @@ String BinsPage::dayWordFor(const String &isoDate) {
   long diffDays = lround(difftime(isoToEpoch(isoDate), isoToEpoch(today)) / 86400.0);
   if (diffDays == 1) return "TOMORROW";
 
-  time_t epoch = isoToEpoch(isoDate);
-  struct tm tmv;
-  localtime_r(&epoch, &tmv);
-  char buf[16];
-  strftime(buf, sizeof(buf), "%A", &tmv);
-  return String(buf);
+  // A bare weekday name ("Thursday") is ambiguous once it's more than a
+  // week out — could be this Thursday or next. A countdown isn't.
+  if (diffDays > 1) return "In " + String(diffDays) + " days";
+
+  return "";  // shouldn't happen — parseInto() already discards past dates
 }
 
 String BinsPage::prettyDateFor(const String &isoDate) {
