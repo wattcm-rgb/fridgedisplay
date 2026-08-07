@@ -35,6 +35,16 @@ class BinsPage : public Page {
   bool cacheLoadAttempted_ = false;
   bool dirty_ = false;
   bool scheduleOutOfDate_ = false;
+  // True whenever the last parse couldn't determine "today" (clock not
+  // synced yet — common right after boot, since a fetch can fire before
+  // NTP finishes). When true, nextDate_/nextGroup_ are NOT trusted — a
+  // parse without a known "today" can't tell past dates from future ones,
+  // so guessing risks confidently showing a stale collection until the
+  // next scheduled fetch, up to 12h later. tick() retries the parse (from
+  // the already-cached data, no network needed) every few seconds until
+  // the clock is known.
+  bool clockPending_ = false;
+  unsigned long lastReparseAttemptMs_ = 0;
   String nextDate_;  // "YYYY-MM-DD" of the next upcoming collection
   std::vector<Entry> nextGroup_;  // all bins sharing nextDate_
 

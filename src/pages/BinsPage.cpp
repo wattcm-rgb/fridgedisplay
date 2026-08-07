@@ -21,6 +21,15 @@ void BinsPage::tick(bool /*isActiveOrNext*/) {
     loadFromCache();
   }
 
+  // A parse that couldn't determine "today" is untrustworthy (see
+  // clockPending_) — retry from the cached data, no network needed, every
+  // few seconds until the clock is known. Far cheaper than waiting for the
+  // next scheduled network fetch, up to 12h away.
+  if (hasData_ && clockPending_ && now - lastReparseAttemptMs_ > 5000) {
+    lastReparseAttemptMs_ = now;
+    loadFromCache();
+  }
+
   if (WiFi.status() != WL_CONNECTED) return;
   if (!scheduler_.dueNow(now)) return;
   doFetch();
@@ -71,6 +80,19 @@ void BinsPage::parseInto(JsonDocument &doc) {
   scheduleOutOfDate_ = false;
 
   String today = todayIso();
+  if (today.length() == 0) {
+    // Can't tell past dates from future ones without knowing "today" — the
+    // old behaviour here fell through and picked the earliest date in the
+    // WHOLE file (i.e. the oldest, already-passed collection), then that
+    // wrong result sat uncorrected until the next scheduled fetch, up to
+    // 12h later. Bail out instead; tick() retries this from the cached
+    // data every few seconds until the clock syncs (normally seconds after
+    // WiFi connects), and render() shows a neutral state meanwhile.
+    clockPending_ = true;
+    return;
+  }
+  clockPending_ = false;
+
   JsonObject colours = doc["colours"].as<JsonObject>();
   JsonArray collections = doc["collections"].as<JsonArray>();
 
@@ -82,7 +104,7 @@ void BinsPage::parseInto(JsonDocument &doc) {
   for (JsonObject c : collections) {
     const char *date = c["date"];
     if (!date) continue;
-    if (today.length() > 0 && strcmp(date, today.c_str()) < 0) continue;
+    if (strcmp(date, today.c_str()) < 0) continue;
     if (minDate.length() == 0 || strcmp(date, minDate.c_str()) < 0) minDate = date;
   }
 
@@ -164,6 +186,17 @@ void BinsPage::render(TFT_eSPI &tft) {
   // than render bands/dates for an empty nextGroup_.
   if (!hasData_) {
     widgets::drawFittedCenteredText(tft, "NO DATA YET", tft.width() / 2,
+                                     theme::HEADER_HEIGHT + 140, theme::FONT_DAY_WORD_SMALL,
+                                     theme::FONT_DAY_WORD_SMALL, theme::COLOR_TEXT);
+    return;
+  }
+
+  // Clock not synced yet (common for a few seconds right after boot) — the
+  // data's fine, we just don't yet know which collection is "next". Say so
+  // rather than show a guess; tick() re-derives this the moment the clock
+  // is known, no network needed.
+  if (clockPending_) {
+    widgets::drawFittedCenteredText(tft, "SYNCING CLOCK...", tft.width() / 2,
                                      theme::HEADER_HEIGHT + 140, theme::FONT_DAY_WORD_SMALL,
                                      theme::FONT_DAY_WORD_SMALL, theme::COLOR_TEXT);
     return;
