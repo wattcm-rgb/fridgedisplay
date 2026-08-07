@@ -14,5 +14,6 @@ class WifiManager {
  private:
   unsigned long lastCheck_ = 0;
   unsigned long lastTimeSyncAttemptMs_ = 0;
+  bool everAttempted_ = false;
   bool timeSynced_ = false;
 };

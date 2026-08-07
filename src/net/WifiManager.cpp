@@ -36,7 +36,13 @@ void WifiManager::loop() {
   // before DNS/routing is actually usable, a dropped UDP packet, etc.), the
   // clock would simply never sync for the rest of that boot, with no retry.
   // Keep nudging it every 60s until getLocalTime() actually succeeds above.
-  if (now - lastTimeSyncAttemptMs_ > 60000) {
+  //
+  // everAttempted_ matters here: lastTimeSyncAttemptMs_ starts at 0, so
+  // without it the very first call below only fires once millis() has
+  // passed 60000 — i.e. the first NTP attempt was silently delayed until
+  // the device had been up for over a minute.
+  if (!everAttempted_ || now - lastTimeSyncAttemptMs_ > 60000) {
+    everAttempted_ = true;
     lastTimeSyncAttemptMs_ = now;
     configTzTime(settings::TZ_EUROPE_LONDON, settings::NTP_SERVER_1, settings::NTP_SERVER_2);
     Serial.println("WifiManager: (re)starting NTP sync");
