@@ -156,4 +156,21 @@ void loop() {
     delay(100);
     ESP.restart();
   }
+
+  // The failure counter above cannot catch a WiFi outage, and that is worth
+  // spelling out because it looks like it should: both pages return early
+  // from tick() when WiFi.status() != WL_CONNECTED, so while the link is
+  // down nothing fetches, nothing fails, and the counter stays at zero
+  // forever. The watchdog doesn't help either — loop() is still running
+  // normally and still petting it. A wedged link was therefore completely
+  // invisible: the display just sat on its last-rendered screen
+  // indefinitely. WifiManager has already spent WIFI_DOWN_REBOOT_MS
+  // forcing re-associations by the time this reads true.
+  if (wifiManager.isDownTooLong()) {
+    Serial.println("WiFi down for " + String(wifiManager.downForMs() / 1000) +
+                    "s despite repeated re-association attempts — rebooting.");
+    Serial.flush();
+    delay(100);
+    ESP.restart();
+  }
 }

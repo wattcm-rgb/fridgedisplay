@@ -28,6 +28,12 @@ bool loadCached(const char *cacheKey, JsonDocument &doc);
 // fetch response.
 void saveToCache(const char *cacheKey, JsonDocument &doc);
 
+// Same, for a caller that has already serialized the document — lets it
+// inspect the bytes first (to skip a write that wouldn't change anything)
+// without paying to serialize twice. NVS is flash; every avoided write is a
+// real erase cycle not spent.
+void saveToCache(const char *cacheKey, const String &serialized);
+
 const char *toString(FetchResult result);
 
 }  // namespace http_json

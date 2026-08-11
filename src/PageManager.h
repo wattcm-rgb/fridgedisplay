@@ -28,7 +28,14 @@ class PageManager {
   WifiManager &wifi_;
   int currentIndex_ = 0;
   unsigned long lastRotate_ = 0;
-  unsigned long pausedUntil_ = 0;
+
+  // Stored as "when the pause started" plus a duration rather than as an
+  // absolute deadline, so the comparison in loop() is a subtraction and
+  // therefore safe across the millis() rollover at ~49.7 days. An absolute
+  // `now < pausedUntil_` deadline misbehaves for a minute either side of the
+  // wrap; this device is meant to run untended for months.
+  bool pauseActive_ = false;
+  unsigned long pauseStartedMs_ = 0;
 
   // -2 = nothing rendered yet, -1 = status screen was last shown, >=0 = a
   // real page index. Used purely to detect "did the on-screen content

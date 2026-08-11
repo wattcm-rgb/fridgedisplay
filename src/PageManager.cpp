@@ -53,7 +53,8 @@ void PageManager::handleSwipe(int direction) {
   } else {
     advanceManual(now);
   }
-  pausedUntil_ = now + settings::TOUCH_PAUSE_MS;
+  pauseActive_ = true;
+  pauseStartedMs_ = now;
 }
 
 void PageManager::loop(TFT_eSPI &tft) {
@@ -71,8 +72,8 @@ void PageManager::loop(TFT_eSPI &tft) {
     pages_[i]->tick(visible);
   }
 
-  bool paused = now < pausedUntil_;
-  if (!paused && now - lastRotate_ >= settings::ROTATION_INTERVAL_MS) {
+  if (pauseActive_ && now - pauseStartedMs_ >= settings::TOUCH_PAUSE_MS) pauseActive_ = false;
+  if (!pauseActive_ && now - lastRotate_ >= settings::ROTATION_INTERVAL_MS) {
     advance(now);
   }
 

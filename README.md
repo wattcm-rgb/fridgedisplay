@@ -107,6 +107,30 @@ actual shape — on-screen bin labels are the capitalised key (`grey` ->
   `FlightsPage` caches its own assembled view model (selected aircraft +
   route + type) rather than the three raw API responses, since that's what
   actually needs to survive a reboot with no network.
+- **WiFi is nursed, not merely hoped for.** `WifiManager` doesn't just trust
+  `setAutoReconnect(true)`: it times how long the link has been down, forces
+  a `disconnect()` + `begin()` every 60s while it stays down, and reports
+  `isDownTooLong()` after 30 minutes so `main.cpp` can reboot. This matters
+  because the failure counter below **cannot** see a WiFi outage — both
+  pages return early from `tick()` when the link is down, so nothing
+  fetches, nothing fails, the counter stays at zero, and `loop()` keeps
+  petting the watchdog quite happily. Before this, a wedged supplicant meant
+  the display silently froze on its last screen until someone pulled the
+  power.
+- **NVS writes are rationed.** The flights view model used to be written on
+  every successful fetch — every 45s, ~1900 times a day — into a 20KB NVS
+  partition shared with the WiFi stack's own PHY-calibration data. It's now
+  skipped entirely when the payload is unchanged (which is every time
+  overnight, when the sky is empty) and otherwise rate-limited to once every
+  10 minutes. `WiFi.persistent(false)` for the same reason: the credentials
+  are compiled in, so there was nothing to gain from the WiFi stack writing
+  its own copy to flash.
+- **The watchdog is petted around every blocking network call**, not just
+  once per `loop()`. One iteration can chain four fetches (bins, plus
+  flights' position query and its two adsbdb lookups), each able to block
+  for its full connect *and* read timeout — comfortably past
+  `WATCHDOG_TIMEOUT_S`. Without this a merely slow network panic-rebooted
+  the device instead of just failing the fetch.
 - **Global failure tracking** (`src/Resilience.h`) is separate from each
   page's own backoff — it's a simple consecutive-failure counter across all
   sources, reset on any success anywhere. Only failures that suggest the

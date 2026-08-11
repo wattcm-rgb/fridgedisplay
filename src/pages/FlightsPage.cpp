@@ -112,6 +112,17 @@ String lastCheckClock() {
   return String(buf);
 }
 
+// FNV-1a, purely to answer "are these bytes the same as the ones already in
+// NVS?" without keeping a second copy of the payload in RAM.
+uint32_t hashOf(const String &s) {
+  uint32_t h = 2166136261u;
+  for (size_t i = 0; i < s.length(); i++) {
+    h ^= (uint8_t)s[i];
+    h *= 16777619u;
+  }
+  return h;
+}
+
 }  // namespace
 
 FlightsPage::FlightsPage() : scheduler_(settings::FLIGHTS_FETCH_INTERVAL_MS) {}
@@ -155,7 +166,7 @@ void FlightsPage::doFetch() {
   resilience::recordSuccess();
   hasData_ = true;
   dirty_ = true;
-  lastCheckAtMs_ = millis();
+  lastCheckClockText_ = lastCheckClock();  // "" if the clock isn't synced yet
 
   if (!state.valid) {
     emptySky_ = true;
@@ -210,7 +221,34 @@ void FlightsPage::saveToCache() {
     t["type"] = type_.type;
     t["manufacturer"] = type_.manufacturer;
   }
-  http_json::saveToCache(settings::FLIGHTS_CACHE_KEY, doc);
+  // NVS is flash, and this used to be written on every successful fetch —
+  // every 45 seconds, ~1900 times a day, into the 20KB NVS partition that
+  // also holds the WiFi stack's own PHY-calibration data and whose writes
+  // are already intermittently failing (see the README's "NVS partition
+  // size" note). Each erase/write also briefly suspends the flash cache,
+  // which the WiFi task shouldn't be paying for on a 45-second timer.
+  //
+  // Two guards, in order. Skipping an unchanged payload is the one that
+  // matters most: an empty sky serialises to the same bytes every time, so
+  // overnight — exactly when nobody is looking and the device most needs to
+  // be left alone — this stops writing altogether. The interval floor then
+  // bounds the busy daytime case. The cache only exists so something renders
+  // after a reboot with no network, and a position ten minutes old serves
+  // that just as well as one 45 seconds old.
+  String serialized;
+  serializeJson(doc, serialized);
+  uint32_t hash = hashOf(serialized);
+  unsigned long now = millis();
+
+  if (everWroteCache_ && hash == lastCachedHash_) return;
+  if (everWroteCache_ && now - lastCacheWriteMs_ < settings::FLIGHTS_CACHE_MIN_WRITE_INTERVAL_MS) {
+    return;
+  }
+
+  http_json::saveToCache(settings::FLIGHTS_CACHE_KEY, serialized);
+  lastCachedHash_ = hash;
+  lastCacheWriteMs_ = now;
+  everWroteCache_ = true;
 }
 
 void FlightsPage::loadFromCache() {
@@ -299,11 +337,18 @@ void FlightsPage::render(TFT_eSPI &tft) {
     tft.setCursor(theme::MARGIN, top + 120);
     tft.print("NO CONTACTS");
 
-    String clock = lastCheckClock();
+    // Captured at the last successful fetch, NOT read from the clock here.
+    // This used to call lastCheckClock() at render time, which returns the
+    // *current* time — so a page that hadn't managed a successful fetch in
+    // hours still showed a freshly-ticking "Last check", actively hiding the
+    // staleness the amber dot beside it was trying to report. Empty means no
+    // successful live fetch this boot (cache-only), which "--:--" says
+    // honestly.
     tft.setFreeFont(theme::FONT_FLIGHT_DIM);
     tft.setTextColor(theme::COLOR_TEXT_DIM, theme::COLOR_BG);
     tft.setCursor(theme::MARGIN, top + 160);
-    tft.print(clock.length() ? ("Last check " + clock) : "Last check --:--");
+    tft.print(lastCheckClockText_.length() ? ("Last check " + lastCheckClockText_)
+                                            : "Last check --:--");
 
     if (isStale()) widgets::drawStaleDot(tft, tft.width() - 14, top + 14);
     return;

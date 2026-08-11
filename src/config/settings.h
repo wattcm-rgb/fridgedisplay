@@ -72,6 +72,26 @@ constexpr unsigned long CLOCK_SYNC_FALLBACK_MS = 5UL * 60 * 1000;
 // --- WiFi -------------------------------------------------------------
 constexpr unsigned long WIFI_RECONNECT_CHECK_MS = 5UL * 1000;
 
+// The ESP32's own setAutoReconnect() is the first line of defence, but it
+// is not reliable on its own: after certain disconnect reasons (the AP
+// rebooting underneath us, a beacon timeout) the supplicant can stop
+// retrying altogether and simply sit there reporting "not connected"
+// forever. Nothing else in this firmware notices that state — both pages
+// skip fetching entirely while the link is down, so no failures are
+// recorded and the "5 consecutive failures -> reboot" rule below never
+// moves — so the display would silently freeze on its last screen until
+// someone power-cycles it. Force a fresh association attempt this often
+// while the link is down.
+constexpr unsigned long WIFI_REASSOCIATE_AFTER_MS = 60UL * 1000;
+
+// Last resort, if repeated forced re-associations still haven't brought the
+// link back. Kept deliberately long: while the network is genuinely down
+// (router off, power cut) a reboot cannot help, and rebooting every few
+// minutes just means hundreds of half-finished associations at the AP over
+// a night. Half an hour is long enough that this only fires for a link
+// that's actually wedged rather than a network that's simply absent.
+constexpr unsigned long WIFI_DOWN_REBOOT_MS = 30UL * 60 * 1000;
+
 // --- Watchdog / resilience ---------------------------------------------
 constexpr unsigned long WATCHDOG_TIMEOUT_S = 30;
 constexpr int MAX_CONSECUTIVE_FAILURES = 5;  // across all sources -> reboot
@@ -94,6 +114,18 @@ constexpr double HOME_LON = -4.171899231778254;
 
 constexpr unsigned long FLIGHTS_FETCH_INTERVAL_MS = 45UL * 1000;
 constexpr const char *FLIGHTS_CACHE_KEY = "flights";
+
+// Floor on how often the flights view model is written to NVS. NVS is
+// flash: this used to be written on every successful fetch, i.e. every 45s,
+// ~1900 times a day, into the 20KB NVS partition that also holds the WiFi
+// stack's own PHY-calibration data (see the "NVS partition size" section of
+// the README — bins' writes are already failing in there). Each erase/write
+// also briefly suspends the flash cache, which the WiFi task doesn't
+// benefit from being starved by. The cache only exists so something renders
+// after a reboot with no network, and an aircraft position minutes old is
+// no less useful than one seconds old, so writing this often bought
+// nothing.
+constexpr unsigned long FLIGHTS_CACHE_MIN_WRITE_INTERVAL_MS = 10UL * 60 * 1000;
 
 // api.airplanes.live — community-run, no API key, explicitly permits
 // personal/non-commercial use (unlike OpenSky's REST API, which turned out

@@ -4,6 +4,7 @@
 #include <Preferences.h>
 #include <WiFi.h>
 #include <WiFiClientSecure.h>
+#include <esp_task_wdt.h>
 #include <time.h>
 #include <sys/time.h>
 
@@ -98,6 +99,15 @@ FetchResult fetchJson(const char *url, JsonDocument &doc, const char *bearerToke
   http.collectHeaders(kDateHeader, 1);
 
   int status = http.GET();
+  // loop() pets the hardware watchdog exactly once per iteration, but a
+  // single iteration can chain several of these calls — bins' fetch, then
+  // flights' position query plus its two adsbdb lookups — each of which can
+  // block for its full connect timeout *and* its full read timeout. That
+  // adds up well past WATCHDOG_TIMEOUT_S (30s), so a merely slow network
+  // could panic-reboot the device rather than just failing the fetch. Pet
+  // the watchdog around every blocking call so only a genuinely wedged one
+  // can trip it, which is what the watchdog is actually for.
+  esp_task_wdt_reset();
   if (httpStatusOut) *httpStatusOut = status;
 
   if (status <= 0) {
@@ -115,6 +125,7 @@ FetchResult fetchJson(const char *url, JsonDocument &doc, const char *bearerToke
   // body is never held as a whole String here.
   DeserializationError err = deserializeJson(doc, http.getStream());
   http.end();
+  esp_task_wdt_reset();  // the body read above is blocking too — see GET() above
   return err ? FetchResult::PARSE_ERROR : FetchResult::OK;
 }
 
@@ -125,15 +136,18 @@ FetchResult fetchJsonAndCache(const char *url, const char *cacheKey, JsonDocumen
   return result;
 }
 
-void saveToCache(const char *cacheKey, JsonDocument &doc) {
-  String serialized;
-  serializeJson(doc, serialized);
-
+void saveToCache(const char *cacheKey, const String &serialized) {
   Preferences prefs;
   if (prefs.begin(CACHE_NAMESPACE, false)) {
     prefs.putString(cacheKey, serialized);
     prefs.end();
   }
+}
+
+void saveToCache(const char *cacheKey, JsonDocument &doc) {
+  String serialized;
+  serializeJson(doc, serialized);
+  saveToCache(cacheKey, serialized);
 }
 
 bool loadCached(const char *cacheKey, JsonDocument &doc) {

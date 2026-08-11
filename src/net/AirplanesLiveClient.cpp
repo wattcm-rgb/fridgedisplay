@@ -4,6 +4,7 @@
 #include <HTTPClient.h>
 #include <WiFi.h>
 #include <WiFiClientSecure.h>
+#include <esp_task_wdt.h>
 
 #include "config/settings.h"
 
@@ -50,6 +51,10 @@ bool AirplanesLiveClient::fetchClosest(AircraftState &out) {
   }
 
   int status = http.GET();
+  // Same reasoning as http_json::fetchJson — this call is the first of up to
+  // three chained blocking fetches in a single loop() iteration, and loop()
+  // only pets the watchdog once per iteration.
+  esp_task_wdt_reset();
   if (status != 200) {
     http.end();
     lastFailureWasNetworkLevel_ = (status <= 0);
@@ -61,6 +66,7 @@ bool AirplanesLiveClient::fetchClosest(AircraftState &out) {
   JsonDocument doc;
   DeserializationError err = deserializeJson(doc, http.getStream());
   http.end();
+  esp_task_wdt_reset();  // the body read above is blocking too
   if (err) {
     lastFailureWasNetworkLevel_ = false;
     lastFailureDetail_ = String("JSON parse error: ") + err.c_str();

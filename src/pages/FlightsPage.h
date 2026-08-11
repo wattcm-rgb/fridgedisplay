@@ -31,7 +31,17 @@ class FlightsPage : public Page {
   bool cacheLoadAttempted_ = false;
   bool dirty_ = false;
   bool emptySky_ = true;
-  unsigned long lastCheckAtMs_ = 0;  // millis() at last successful fetch (live or cache load)
+  // Wall-clock "HH:MM" captured at the last successful live fetch, empty if
+  // there hasn't been one this boot (or the clock wasn't synced yet). Stored
+  // rather than derived at render time: render() used to ask for the current
+  // time instead, so the "Last check" line ticked along happily even when
+  // nothing had actually been fetched for hours.
+  String lastCheckClockText_;
+
+  // NVS write throttling — see saveToCache().
+  unsigned long lastCacheWriteMs_ = 0;
+  uint32_t lastCachedHash_ = 0;
+  bool everWroteCache_ = false;
 
   AircraftState aircraft_;
   RouteInfo route_;
