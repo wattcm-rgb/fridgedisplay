@@ -43,6 +43,10 @@ class PageManager {
   int lastRenderedIndex_ = -2;
   unsigned long lastRenderMs_ = 0;
 
+  // WiFi state as of the last repaint, so a change in it can force one —
+  // the header's WiFi icon would otherwise be up to PAGE_REFRESH_MS stale.
+  bool lastRenderedWifi_ = false;
+
   int findNextWithData(int fromExclusive) const;
   bool anyPageHasData() const;
   void advance(unsigned long now);        // auto-rotation: skips empty pages

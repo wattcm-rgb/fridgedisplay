@@ -77,12 +77,21 @@ void PageManager::loop(TFT_eSPI &tft) {
     advance(now);
   }
 
+  // The WiFi icon in every page header is only as truthful as the last
+  // redraw, and redraws are otherwise up to PAGE_REFRESH_MS (2 min) apart on
+  // a static page — long enough that a glance at the screen could show a
+  // connected icon on a device that dropped off the network a minute ago.
+  // Treat a change in link state as a content change so it repaints at once.
+  bool wifiConnected = wifi_.isConnected();
+  bool wifiChanged = wifiConnected != lastRenderedWifi_;
+
   if (!anyPageHasData()) {
     bool changed = lastRenderedIndex_ != -1;
     bool periodic = now - lastRenderMs_ >= settings::PAGE_REFRESH_MS;
-    if (changed || periodic) {
+    if (changed || periodic || wifiChanged) {
       renderStatusScreen(tft);
       lastRenderedIndex_ = -1;
+      lastRenderedWifi_ = wifiConnected;
       lastRenderMs_ = now;
     }
     return;
@@ -100,15 +109,23 @@ void PageManager::loop(TFT_eSPI &tft) {
   bool pageChanged = currentIndex_ != lastRenderedIndex_;
   bool dataChanged = pages_[currentIndex_]->consumeDirty();
   bool periodicRefresh = now - lastRenderMs_ >= settings::PAGE_REFRESH_MS;
-  if (pageChanged || dataChanged || periodicRefresh) {
+  if (pageChanged || dataChanged || periodicRefresh || wifiChanged) {
     pages_[currentIndex_]->render(tft);
     lastRenderedIndex_ = currentIndex_;
+    lastRenderedWifi_ = wifiConnected;
     lastRenderMs_ = now;
   }
 }
 
 void PageManager::renderStatusScreen(TFT_eSPI &tft) {
   tft.fillScreen(theme::COLOR_BG);
+
+  // This screen has no page header of its own, so place the indicator by
+  // hand at the same spot drawPageHeader() uses — it should never appear to
+  // move between the status screen and a real page.
+  widgets::drawWifiIcon(tft, tft.width() - theme::MARGIN - widgets::WIFI_ICON_HALF_WIDTH,
+                         theme::HEADER_HEIGHT - 6, wifi_.isConnected());
+
   tft.setFreeFont(theme::FONT_STATUS);
   tft.setTextColor(theme::COLOR_TEXT, theme::COLOR_BG);
 
