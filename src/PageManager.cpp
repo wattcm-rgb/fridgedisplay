@@ -1,5 +1,6 @@
 #include "PageManager.h"
 
+#include "Diagnostics.h"
 #include "Resilience.h"
 #include "config/settings.h"
 #include "ui/Theme.h"
@@ -139,4 +140,12 @@ void PageManager::renderStatusScreen(TFT_eSPI &tft) {
   tft.setTextColor(theme::COLOR_TEXT_DIM, theme::COLOR_BG);
   tft.setCursor(theme::MARGIN, 140);
   tft.print(err.length() ? ("Last error: " + err) : "Last error: none yet");
+
+  // Room here for the full wording, unlike the header's abbreviated tag.
+  tft.setCursor(theme::MARGIN, 180);
+  tft.print("Boot #" + String(diagnostics::bootCount()));
+  tft.setCursor(theme::MARGIN, 205);
+  tft.print(String("Last reset: ") + diagnostics::resetReasonLong());
+  tft.setCursor(theme::MARGIN, 230);
+  tft.print("Uptime: " + diagnostics::uptimeShort());
 }

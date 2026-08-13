@@ -3,6 +3,7 @@
 #include <WiFi.h>
 #include <math.h>
 
+#include "Diagnostics.h"
 #include "Theme.h"
 
 namespace widgets {
@@ -111,6 +112,20 @@ void drawPageHeader(TFT_eSPI &tft, const char *title) {
   tft.setTextColor(theme::COLOR_TEXT_DIM, theme::COLOR_BG);
   tft.setCursor(theme::MARGIN, theme::HEADER_HEIGHT - 7);
   tft.print(title);
+
+  // Boot count / last reset reason / uptime, right-aligned just left of the
+  // WiFi icon in the small built-in font. This is the only way to read that
+  // information off a board running unattended on USB power with no serial
+  // monitor attached — which is precisely the case where the interesting
+  // failures happen. Deliberately small and dim: it's a diagnostic, not
+  // something anyone reads day to day, and it should come back out once the
+  // overnight behaviour is understood.
+  int iconLeft = tft.width() - theme::MARGIN - 2 * WIFI_ICON_HALF_WIDTH;
+  String diag = diagnostics::headerSummary();
+  tft.setTextFont(1);  // 6x8 built-in; setTextFont also clears the free font
+  tft.setTextColor(theme::COLOR_TEXT_DIM, theme::COLOR_BG);
+  tft.setCursor(iconLeft - 6 - tft.textWidth(diag), 8);
+  tft.print(diag);
 
   // Read straight from the WiFi stack rather than taken as a parameter, so
   // no page can render a header without the indicator or with a stale one.

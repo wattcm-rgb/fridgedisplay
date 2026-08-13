@@ -2,6 +2,7 @@
 #include <TFT_eSPI.h>
 #include <esp_task_wdt.h>
 
+#include "Diagnostics.h"
 #include "PageManager.h"
 #include "Resilience.h"
 #include "config/pins.h"
@@ -76,8 +77,24 @@ void applyBacklight() {
 
 void setup() {
   Serial.begin(115200);
+  // With ARDUINO_USB_CDC_ON_BOOT=1, Serial *is* the native USB CDC
+  // peripheral — not a UART that quietly discards bytes into a disconnected
+  // wire. On the fridge the board is USB-powered but no host ever enumerates
+  // or drains the TX buffer, so once that buffer fills, each write can block
+  // for the CDC tx timeout. That happens on the main loop, which is also the
+  // task feeding the hardware watchdog, so heavy logging with nobody
+  // listening can stall the loop and eventually trip the watchdog — a
+  // failure that by construction only ever appears when the laptop is NOT
+  // attached. A zero timeout makes writes drop instead of block; it costs
+  // nothing when a monitor IS attached.
+  Serial.setTxTimeoutMs(0);
   delay(200);  // give the USB-CDC host time to attach before we print anything
-  Serial.println("boot: start");
+
+  // Before anything else can restart the device, record why the last run
+  // ended. This is the only record that survives running unattended.
+  diagnostics::begin();
+  Serial.println("boot: start (boot #" + String(diagnostics::bootCount()) +
+                  ", last reset: " + diagnostics::resetReasonLong() + ")");
 
   esp_task_wdt_init(settings::WATCHDOG_TIMEOUT_S, true /* panic + reboot on timeout */);
   esp_task_wdt_add(NULL);
