@@ -76,6 +76,11 @@ endpoint directly, no relay needed. Note its units differ from OpenSky's SI
 
 ## Bins data
 
+`bins.json` is refreshed daily by `.github/workflows/bins.yml`, which runs
+`scripts/update_bins.py` against the council's collection page. It needs a
+repository secret `BIN_UPRN`. Only the first date for each bin comes from the
+council; later ones are projected. If a run fails, the last good file stays.
+
 `bins.json` lives in this same repo
 (https://github.com/wattcm-rgb/fridgedisplay/blob/main/bins.json) and is
 fetched over `raw.githubusercontent.com` — no auth, no rate limit. The URL is
